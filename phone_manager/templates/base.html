@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phone Manager</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phone Manager</title><link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}"><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
 <body><header><span>PHONE ADMINISTRATION</span><h1>Phone Manager</h1></header><main>
 {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
-{% block content %}{% endblock %}</main><footer>Teams SIP Gateway remains the phone system. No configuration contents are displayed.</footer></body></html>
+{% block content %}{% endblock %}</main><footer>Independent community tool; not affiliated with or supported by Yealink. Teams SIP Gateway remains the phone system. No configuration contents are displayed.</footer></body></html>
