@@ -62,12 +62,11 @@ def validate_url(value, management=False):
             u.username or u.password or u.query or u.fragment):
         raise SetupError('Use an HTTP(S) URL without credentials, query, or fragment.')
     if management:
-        if (u.scheme != 'https' or u.path or u.port is not None or
+        if (u.scheme != 'https' or u.path not in ('', '/') or u.port is not None or
                 not re.fullmatch(r'[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?', u.hostname)):
-            raise SetupError('Use an HTTPS management hostname, without a port or trailing slash.')
-    elif not value.endswith('/'):
-        raise SetupError('The provisioning directory URL must end with /.')
-    return value
+            raise SetupError('Use an HTTPS management hostname without a port or additional path.')
+        return value[:-1] if value.endswith('/') else value
+    return value if value.endswith('/') else value + '/'
 
 
 def validate_voice(ip, cidr):
@@ -271,6 +270,44 @@ def timestamp():
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S') + '-' + secrets.token_hex(3)
 
 
+def print_summary(site, image, folder, owner, digest=None, status=None):
+    """Explicit non-secret fields only; never dump settings or credential files."""
+    print('  Image release: ' + image)
+    if digest:
+        print('  Pinned image: ' + digest)
+    print('  Deployment owner: ' + ('Portainer' if owner == 'portainer' else 'Docker Compose'))
+    if status:
+        print('  Recorded setup status (not live health): ' + status)
+    print('  Installer files: ' + str(folder))
+    print('  Private runtime storage: ' + site['storage'])
+    print('  Existing config directory: ' + site['config_root'])
+    print('  Existing provisioning URL: ' + validate_url(site['provision_url']))
+    print('  Voice macvlan network: ' + site['voice_network'])
+    print('  Reserved listener IP: ' + site['voice_ip'])
+    print('  Voice subnet CIDR: ' + site['voice_cidr'])
+    print('  Existing Caddy container: ' + site['caddy_container'])
+    print('  Existing Caddy bridge: ' + site['management_network'])
+    print('  Caddyfile on host: ' + (site.get('caddyfile') or 'not detected; manual integration'))
+    print('  Management URL: ' + validate_url(site['origin'], management=True))
+    print('  Allowed administrator LAN/VPN CIDRs: ' + ' '.join(site['admin_cidrs']))
+    print('  Management TLS: ' + site['tls'])
+    automatic = site.get('automatic_caddy')
+    print('  Selected Caddy integration: ' + ('backed-up append, validate and reload' if automatic is True else
+          'manual snippet' if automatic is False else 'not recorded by the older installer'))
+    print('  Approved profile targets (filenames only):')
+    for name, target in sorted(site['profiles'].items()):
+        print('    ' + name + ' -> ' + target)
+    print('  Initial setup mode: PASSIVE; read-only phone configs; no device armed by setup.')
+    print('  Credentials: private; passwords, hashes and signing keys are not displayed.')
+
+
+def show_settings(folder):
+    record = json.loads((folder / 'installation.json').read_text())
+    print('\nSaved setup choices:')
+    print_summary(record['site'], record['image'], folder, record['owner'],
+                  digest=record.get('digest'), status=record.get('status'))
+
+
 def docker_check():
     if os.geteuid() != 0 or platform.system() != 'Linux':
         raise SetupError('Run this installer with sudo on the Linux Docker host, not your workstation.')
@@ -290,7 +327,8 @@ def start(folder):
 def install(args):
     folder = Path(args.directory).resolve()
     if (folder / 'installation.json').exists():
-        print('Already configured. No files changed. Use the installed manager.py start, status or update command.')
+        print('Already configured. No files changed.')
+        show_settings(folder)
         return
     if not sys.stdin.isatty():
         raise SetupError('Run setup in an interactive terminal; do not pipe passwords or script input.')
@@ -311,7 +349,7 @@ def install(args):
     ip, cidr = validate_voice(ask('Reserved listener IP (must already be free)', default_ip), cidr)
     if any(v.get('IPv4Address', '').split('/')[0] == ip for v in voice.get('Containers', {}).values()):
         raise SetupError('That voice IP is occupied by a Docker container. Stop the old test/manager first.')
-    provision = validate_url(ask('Existing provisioning URL (unchanged, including final /)'))
+    provision = validate_url(ask('Existing provisioning URL (trailing / optional)'))
     config = Path(ask('Existing Yealink config directory', '/portainer/Files/AppData/Config/Caddy/Yealink')).resolve(strict=True)
     if not config.is_dir():
         raise SetupError('Configuration directory does not exist.')
@@ -345,7 +383,7 @@ def install(args):
         if network['Driver'] == 'bridge' and name != 'bridge':
             bridges.append(name)
     bridge = choose('Existing Caddy bridge', bridges)
-    origin = validate_url(ask('New HTTPS management origin (no final /)'), management=True)
+    origin = validate_url(ask('New HTTPS management URL (trailing / optional)'), management=True)
     allowed = [str(ipaddress.ip_network(x)) for x in ask('Allowed administrator LAN/VPN CIDRs (space separated)').split()]
     if not allowed or any(ipaddress.ip_network(x).prefixlen == 0 for x in allowed):
         raise SetupError('Use explicit administrator networks, not an unrestricted default route.')
@@ -363,20 +401,13 @@ def install(args):
         automatic_caddy = ask('Back up, append management site, validate and reload Caddy?', 'yes').lower() == 'yes'
     site = dict(storage=str(storage), config_root=str(config), profiles=profiles, voice_network=voice_name,
                 voice_ip=ip, voice_cidr=cidr, provision_url=provision, management_network=bridge,
-                origin=origin, admin_cidrs=allowed, tls=tls, caddy_container=caddy, caddyfile=hostfile)
+                origin=origin, admin_cidrs=allowed, tls=tls, caddy_container=caddy, caddyfile=hostfile,
+                automatic_caddy=automatic_caddy)
     # Docker --mount's comma syntax cannot safely represent these paths.
     if any(',' in x or '\n' in x or '$' in x for x in (str(storage), str(config), str(folder), provision)):
         raise SetupError('Paths/URL must not contain comma, newline or dollar characters.')
     print('\nProposed setup:')
-    print('  Download: ' + args.image)
-    print('  Existing voice network/address: ' + voice_name + ' / ' + ip)
-    print('  Existing Caddy bridge: ' + bridge)
-    print('  Existing configs stay in: ' + str(config))
-    print('  Private runtime files: ' + str(storage))
-    print('  Management URL: ' + origin)
-    print('  Caddy change: ' + ('backed-up append and reload' if automatic_caddy else 'write a snippet for manual installation'))
-    print('  Mode: PASSIVE; read-only phone configs; no device is armed.')
-    print('  Deployment: ' + ('prepare files for Portainer' if args.prepare_only else 'Docker Compose, visible in Portainer'))
+    print_summary(site, args.image, folder, 'portainer' if args.prepare_only else 'compose')
     if ask('Apply this setup?', 'no').lower() != 'yes':
         print('No changes made.')
         return
@@ -416,6 +447,7 @@ def install(args):
         record['status'] = 'started'
         save_json(folder / 'installation.json', record)
     print('\nSetup files are ready in ' + str(folder))
+    print_summary(site, args.image, folder, record['owner'], digest=pinned, status=record['status'])
     print('Management URL: ' + origin + ' | username: admin')
     if args.prepare_only:
         print('Paste portainer-stack.json into Portainer > Stacks > Add stack; deploy once. No CLI stack was started.')
@@ -481,13 +513,16 @@ def update(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command', choices=['install', 'update', 'start', 'status'], nargs='?', default='install')
+    p.add_argument('command', choices=['install', 'update', 'start', 'status', 'show'], nargs='?', default='install')
     p.add_argument('version', nargs='?')
     p.add_argument('--image', default=DEFAULT_IMAGE)
     p.add_argument('--directory', default=str(DEFAULT_INSTALL))
     p.add_argument('--prepare-only', action='store_true')
     args = p.parse_args()
     try:
+        if args.command == 'show':
+            show_settings(Path(args.directory).resolve())
+            return 0
         docker_check()
         if args.command == 'install':
             install(args)

@@ -45,13 +45,57 @@ class InstallerTests(unittest.TestCase):
 
     def test_bad_urls_and_mutable_images_rejected(self):
         for url in ('http://user:pass@example.invalid/', 'http://example.invalid/?secret=yes',
-                    'http://example.invalid/\nInjected', 'file:///config/', 'http://example.invalid'):
+                    'http://example.invalid/\nInjected', 'file:///config/'):
             with self.assertRaises(installer.SetupError):
                 installer.validate_url(url)
         for image in ('ghcr.io/example/manager:latest', 'ghcr.io/example/manager:main', 'bad;command'):
             with self.assertRaises(installer.SetupError):
                 installer.image_parts(image)
         self.assertEqual(installer.image_parts('ghcr.io/example/manager:v0.2.0')[1], 'v0.2.0')
+
+    def test_url_trailing_slashes_normalized_and_directory_path_preserved(self):
+        for url in ('http://example.invalid', 'http://example.invalid/'):
+            self.assertEqual(installer.validate_url(url), 'http://example.invalid/')
+        for url in ('http://example.invalid/Yealink', 'http://example.invalid/Yealink/'):
+            self.assertEqual(installer.validate_url(url), 'http://example.invalid/Yealink/')
+        for url in ('https://phones.example.invalid', 'https://phones.example.invalid/'):
+            self.assertEqual(installer.validate_url(url, management=True), 'https://phones.example.invalid')
+        for url in ('http://phones.example.invalid/', 'https://phones.example.invalid/dashboard',
+                    'https://phones.example.invalid/?secret=yes', 'https://user:pass@phones.example.invalid/'):
+            with self.assertRaises(installer.SetupError):
+                installer.validate_url(url, management=True)
+
+    def test_summary_includes_choices_but_never_private_fields_or_file_contents(self):
+        self.site.update(automatic_caddy=True, admin_cidrs=['198.51.100.0/24', '203.0.113.0/24'],
+                         password='DO-NOT-PRINT-PASSWORD', session_key='DO-NOT-PRINT-KEY')
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            installer.print_summary(self.site, 'ghcr.io/example/manager:v0.2.0', self.root,
+                                    'portainer', self.digest, 'prepared')
+        text = output.getvalue()
+        for key in ('storage', 'config_root', 'provision_url', 'voice_ip', 'voice_cidr', 'voice_network',
+                    'management_network', 'origin', 'tls', 'caddy_container', 'caddyfile'):
+            self.assertIn(self.site[key], text)
+        for value in self.site['admin_cidrs'] + ['staff -> staff.cfg', 'Portainer', self.digest, 'prepared']:
+            self.assertIn(value, text)
+        for private in ('DO-NOT-PRINT-PASSWORD', 'DO-NOT-PRINT-KEY', 'PRIVATE-PHONE-CONFIG'):
+            self.assertNotIn(private, text)
+
+    def test_show_older_settings_is_read_only_and_does_not_require_docker(self):
+        path = self.root / 'installation.json'
+        installer.save_json(path, {'site': self.site, 'image': 'ghcr.io/example/manager:v0.2.0',
+                                  'digest': self.digest, 'owner': 'portainer', 'status': 'prepared'})
+        original = path.read_bytes()
+        output = io.StringIO()
+        with patch.object(installer.sys, 'argv', ['install.py', 'show', '--directory', str(self.root)]), \
+                patch.object(installer, 'docker_check') as docker, patch.object(installer, 'run') as run, \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(installer.main(), 0)
+        docker.assert_not_called()
+        run.assert_not_called()
+        self.assertEqual(path.read_bytes(), original)
+        self.assertIn('not recorded by the older installer', output.getvalue())
+        self.assertIn(self.site['provision_url'], output.getvalue())
 
     def test_voice_and_profile_validation(self):
         self.assertEqual(installer.validate_voice('192.0.2.5', '192.0.2.0/24')[0], '192.0.2.5')

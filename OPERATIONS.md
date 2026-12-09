@@ -24,6 +24,16 @@ By reusing Caddy's bridge, this MVP shares that bridge with any existing peers. 
 
 ## Re-run or resume
 
+Current source installers show every selected non-secret setting before confirmation and after completion: provisioning URL, voice subnet, allowed administrator LAN/VPN CIDRs, profile targets, Caddy settings, image and deployment owner. Both URL prompts accept a trailing slash or no trailing slash. The provisioning directory URL is stored with a final slash; the management origin is stored without one. Existing directory paths and HTTP/HTTPS choices are preserved.
+
+To inspect saved choices without changing files or starting containers, use the updated source checkout:
+
+```sh
+sudo python3 ~/yealink-pnp-manager/tools/install.py show
+```
+
+This also works with settings from older installers. The saved summary describes initial choices and recorded setup status, not live container health. Older installations did not record the automatic-Caddy integration choice; that field is explicitly marked unknown rather than guessed. Passwords, credential hashes, session keys and configuration contents are never printed.
+
 Once installation metadata exists, rerunning setup will not overwrite it. For a Compose-owned install whose first startup failed, inspect the problem and then:
 
 ```sh
