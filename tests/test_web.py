@@ -64,6 +64,9 @@ class WebTests(Base):
         self.login()
         text = self.get().get_data(as_text=True)
         self.assertIn(MAC, text)
+        self.assertIn('Confirm assignment', text)
+        self.assertIn('Expires in 1 hour', text)
+        self.assertIn('Save a profile assignment in step 1', text)
         self.assertNotIn('SECRET-CONFIG-PASSWORD', text)
         self.assertNotIn('test-password-only', text)
         self.assertIn('does not prove a download', text)
@@ -99,7 +102,7 @@ class WebTests(Base):
         preview = re.search(r'name="preview" value="([a-f0-9]+)"', page)[1]
         self.post(f'/device/{MAC}/apply', {'csrf':self.csrf(), 'preview':preview, 'reviewed_profile':'staff', 'confirm':'yes'})
         self.assertTrue((self.root / (MAC + '.cfg')).is_symlink())
-        self.post(f'/device/{MAC}/arm', {'csrf':self.csrf(), 'ip':ADDR[0], 'ttl':'180', 'reviewed_profile':'staff', 'confirm':'yes'})
+        self.post(f'/device/{MAC}/arm', {'csrf':self.csrf(), 'ip':ADDR[0], 'ttl':'3600', 'reviewed_profile':'staff', 'confirm':'yes'})
         with self.m.connect() as c:
             aid, state = c.execute('SELECT id,state FROM attempts').fetchone()
         self.assertEqual(state, 'armed')

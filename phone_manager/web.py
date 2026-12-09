@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from flask import Flask, abort, flash, g, redirect, render_template, request, session
 from werkzeug.security import check_password_hash
 from werkzeug.exceptions import HTTPException
-from .core import SafeError, from_env
+from .core import ARM_WINDOWS, SafeError, from_env
 
 
 def create_app(manager=None, credentials=None, origin=None):
@@ -139,7 +139,7 @@ def create_app(manager=None, credentials=None, origin=None):
             except SafeError:
                 profiles.append((name, False))
         return render_template('index.html', devices=devices, attempts=attempts, events=events,
-                               profiles=profiles, dry=m.dry_run, writes=m.writes,
+                               profiles=profiles, dry=m.dry_run, writes=m.writes, arm_windows=ARM_WINDOWS,
                                healthy=health and time.time() - health['beat'] < 10,
                                listener_mode=health['mode'] if health else 'unknown')
 
@@ -163,7 +163,9 @@ def create_app(manager=None, credentials=None, origin=None):
                 m.arm(mac, request.form.get('ip'), ttl, request.form.get('reviewed_profile', ''))
             else:
                 abort(404)
-            flash('Action recorded. Review the inventory and audit log below.')
+            flash({'assign': 'Assignment saved. Next, review the configuration link in step 2.',
+                   'apply': 'Link change simulated; no files changed.' if m.dry_run or not m.writes else 'Configuration link applied. You can now authorize provisioning in step 3.',
+                   'arm': 'One-shot authorization recorded. Waiting for this device to send discovery.'}[action])
         except SafeError as e:
             flash(str(e))
         return redirect('/')

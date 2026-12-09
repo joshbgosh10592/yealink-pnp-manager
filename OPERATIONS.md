@@ -97,3 +97,13 @@ Username is `admin`; the password is interactively chosen and stored only as a s
 No raw SIP packets, credentials or phone config contents are rendered/logged by the app. Audit history is local SQLite and not tamper-evident; history/backups do not automatically expire. Use local disk, not NFS/SMB, for SQLite. Inventory is capped at 2,000 discovered MACs; the UI shows the newest 500 devices, 200 attempts and 200 audit events.
 
 To stop new responses, stop the listener; packets already sent cannot be withdrawn. Removing the manager does not undo deliberate MAC-link changes or revoke Caddy-hosted files. Restore only intended link changes from your own private config backup. Leave the existing voice network, model profiles, provisioning site and Teams setup intact.
+
+## Assignment and authorization windows
+
+1. Choose a profile, check **Confirm assignment**, and select **Save assignment**. This saves inventory only.
+2. Review and apply the configuration link (or simulate it in passive mode).
+3. Choose 1, 3, 5, 15, or 30 minutes, or 1 hour, then explicitly authorize this device once. The default remains 3 minutes.
+
+Longer windows allow more time for the next phone discovery; they never enable repeated provisioning. One attempt consumes the authorization, even if delivery fails. Cancel an unused authorization in Provisioning history. A restart interrupts pending attempts. The existing provisioning URL remains available independently of authorization.
+
+UniFi PoE power cycling is planned but is not implemented. These UI/window changes require a new image release; updating the source checkout alone does not update a running Portainer stack.

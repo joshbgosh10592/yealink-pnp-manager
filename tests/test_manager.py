@@ -93,6 +93,39 @@ class SafetyTests(Base):
         self.listener.handle(self.reply(), ADDR)
         self.assertEqual(self.state(aid), 'sip_acknowledged')
 
+    def test_hour_window_is_single_use_after_long_wait(self):
+        self.ready()
+        now = time.time()
+        with patch('time.time', return_value=now):
+            aid = self.m.arm(MAC, ADDR[0], 3600)
+        with self.m.connect() as c:
+            row = c.execute('SELECT created,expires FROM attempts WHERE id=?', (aid,)).fetchone()
+            self.assertEqual(row['expires'] - row['created'], 3600)
+        with patch('time.time', return_value=now + 3500):
+            self.listener.handle(subscribe(), ADDR)
+            self.listener.handle(subscribe(), ADDR)
+        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(self.state(aid), 'notify_sent')
+
+    def test_hour_window_expires_without_reply(self):
+        self.ready()
+        now = time.time()
+        with patch('time.time', return_value=now):
+            aid = self.m.arm(MAC, ADDR[0], 3600)
+        with patch('time.time', return_value=now + 3601):
+            self.listener.handle(subscribe(), ADDR)
+        self.assertEqual(self.state(aid), 'expired')
+        self.assertFalse(self.sent)
+
+    def test_supported_windows_and_rejection_of_unbounded_values(self):
+        self.ready()
+        for ttl in (60, 180, 300, 900, 1800, 3600):
+            aid = self.m.arm(MAC, ADDR[0], ttl)
+            self.m.cancel(aid)
+        for ttl in (0, -1, 3601, 86400):
+            with self.assertRaises(SafeError):
+                self.m.arm(MAC, ADDR[0], ttl)
+
     def test_ack_must_match_full_transaction(self):
         self.ready()
         aid = self.arm()

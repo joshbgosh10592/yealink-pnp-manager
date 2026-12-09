@@ -2,7 +2,7 @@
 
 ## Application and installation tests
 
-**42 tests passed** locally on Python 3.12.14 with the shipped dependency pins. This includes the original application safety/authentication tests plus new installation tests for generated passive manifests, separate networks, credential compatibility and permissions, approved paths/URLs, Caddy append/idempotency, Caddy rollback on failed validation, and failed-update database snapshots. Installer-summary tests verify URL normalization, complete non-secret output and read-only inspection of legacy settings. Password-prompt tests cover retries, length boundaries, cancellation and no password echo. Runtime tests also verify that local address/URL settings are required and are used in generated SIP packets.
+**45 tests passed** locally on Python 3.12.14 with the shipped dependency pins. This includes the original application safety/authentication tests plus new installation tests for generated passive manifests, separate networks, credential compatibility and permissions, approved paths/URLs, Caddy append/idempotency, Caddy rollback on failed validation, and failed-update database snapshots. Installer-summary tests verify URL normalization, complete non-secret output and read-only inspection of legacy settings. Password-prompt tests cover retries, length boundaries, cancellation and no password echo. Runtime tests also verify that local address/URL settings are required and are used in generated SIP packets.
 
 Tests substitute Docker/Caddy calls; they do not contact real phones or modify the live Pi. The Caddy rollback test verifies restoration of an isolated fixture file, not the production Caddy instance.
 
@@ -25,6 +25,8 @@ The v0.2.0 GitHub test/image workflow passed, and its public image manifest incl
 An isolated HTTPS test in Chrome reproduced the original no-referrer policy failure: the browser submitted Origin: null and login returned 403. With the corrected same-origin policy, Chrome submitted the expected origin, login returned 302 and the dashboard loaded. The test used invented credentials and temporary local certificates, with no church network access. Unit tests also confirm that missing, null and foreign origins and missing CSRF tokens remain blocked.
 
 The optional harness is `python -m tests.browser_login` (requires Node, Playwright, Chromium and OpenSSL; see --help for executable paths). It intentionally tests both the failing old policy and the fixed policy. It is not part of the default unit-test CI job. Existing v0.2.0 installs can use the documented Caddy response-header override before upgrading their application image.
+
+The extended-window tests cover a discovery near the end of a one-hour window, duplicate suppression, expiry without replies, accepted durations and rejection of unbounded values. The authenticated GUI workflow also submits the one-hour duration. These changes have not been tested on the live Pi.
 
 ## Runtime limitations
 

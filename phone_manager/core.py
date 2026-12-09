@@ -16,6 +16,8 @@ VOICE_NETWORK = ipaddress.ip_network(os.environ.get('VOICE_CIDR', '192.0.2.0/24'
 GROUP = '224.0.1.75'
 MAC = re.compile(r'^[0-9a-f]{12}$')
 ACTIVE = ('armed', 'claimed', 'notify_sent')
+ARM_WINDOWS = ((60, '1 minute'), (180, '3 minutes'), (300, '5 minutes'),
+               (900, '15 minutes'), (1800, '30 minutes'), (3600, '1 hour'))
 
 
 class SafeError(Exception):
@@ -153,7 +155,7 @@ class Manager:
             self.event(c, 'admin', 'symlink_applied', mac, profile=d['profile'])
 
     def arm(self, mac, expected_ip, ttl, expected_profile=None):
-        if ttl not in (60, 180, 300):
+        if ttl not in dict(ARM_WINDOWS):
             raise SafeError('Choose a supported expiry.')
         with self.lock(), self.connect() as c:
             self.expire(c)
