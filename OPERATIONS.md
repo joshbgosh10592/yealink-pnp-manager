@@ -74,6 +74,24 @@ The updater does not prune backups; monitor disk use. Image updates do not updat
 
 ## Authentication, storage and removal
 
+### Login rejected before the password is checked (v0.2.0)
+
+The initial image sends `Referrer-Policy: no-referrer`. Chrome can then send `Origin: null` on a normal login form POST, which the app correctly refuses. Current source fixes the response policy to `same-origin`; Origin and CSRF validation remain enforced. The original unit-test client supplied its own Origin header, so it missed this browser behavior.
+
+For the existing v0.2.0 image, a Caddy response-header override fixes the browser behavior without replacing the image. Back up the Caddyfile privately and add this line **inside the management site's block only**, then validate and reload Caddy:
+
+```caddyfile
+header >Referrer-Policy same-origin
+```
+
+The `>` defers the override until Caddy writes the response, so the app's old header cannot overwrite it. Reload the login page before trying again. Do not remove CSRF validation or accept null/foreign origins. This header fix is separate from certificate trust; it does not make an internal certificate publicly trusted.
+
+For publicly trusted TLS with existing internet-facing Caddy, arrange the management hostname's public DNS to resolve to that Caddy endpoint, then remove `tls internal` from **that management block only**. Retain the LAN/VPN allowlist, authentication and the existing HTTP phone-provisioning site. A publicly trusted certificate does not require making the dashboard accessible to all clients. Keep any internal DNS override pointing to Caddy's LAN address.
+
+If inbound ACME validation cannot reach Caddy, use DNS-based validation configured for your DNS provider instead. Do not assume a DNS provider's hosting certificate is installed on Caddy.
+
+See [Fetch Origin-header behavior](https://fetch.spec.whatwg.org/#append-a-request-origin-header), [Caddy deferred response headers](https://caddyserver.com/docs/caddyfile/directives/header), and [Caddy certificate validation](https://caddyserver.com/docs/automatic-https#acme-challenges).
+
 Username is `admin`; the password is interactively chosen and stored only as a salted PBKDF2 hash. Current source installers accept 8–256 characters and retry short, oversized or mismatched entries without exiting setup. A longer, unique passphrase is recommended, not required. The original v0.2.0 installer/image utility used a 16-character minimum; use the updated host installer for the improved prompts. The session signing key and password hash are in `secrets/auth.json`, mode 0600. Keep the containing directories private. This is one admin account with a 30-minute sliding session and a global login rate limit, not per-user SSO.
 
 No raw SIP packets, credentials or phone config contents are rendered/logged by the app. Audit history is local SQLite and not tamper-evident; history/backups do not automatically expire. Use local disk, not NFS/SMB, for SQLite. Inventory is capped at 2,000 discovered MACs; the UI shows the newest 500 devices, 200 attempts and 200 audit events.

@@ -41,9 +41,24 @@ class WebTests(Base):
             self.assertIn(expected, cookie)
         self.assertIn("frame-ancestors 'none'", r.headers['Content-Security-Policy'])
         self.assertEqual(r.headers['Cache-Control'], 'no-store')
+        self.assertEqual(r.headers['Referrer-Policy'], 'same-origin')
         css = self.get('/static/style.css')
         self.assertEqual(css.status_code, 200)
         css.close()
+
+    def test_null_missing_and_foreign_origins_remain_blocked(self):
+        token = self.csrf()
+        data = {'csrf':token, 'username':'admin', 'password':'test-password-only'}
+        for headers in ({}, {'Origin':'null'}, {'Origin':'https://evil.example'}):
+            with self.subTest(headers=headers):
+                r = self.client.post('/login', data=data, base_url=self.origin, headers=headers)
+                self.assertEqual(r.status_code, 403)
+                self.assertIn('browser origin check failed', r.get_data(as_text=True))
+        r = self.post('/login', {'username':'admin', 'password':'test-password-only'})
+        self.assertEqual(r.status_code, 403)
+        self.assertIn('session expired or cookies unavailable', r.get_data(as_text=True))
+        self.assertNotIn('test-password-only', r.get_data(as_text=True))
+        self.login()
 
     def test_gui_no_secrets_and_explicit_action(self):
         self.login()

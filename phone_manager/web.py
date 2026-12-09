@@ -7,7 +7,7 @@ from pathlib import Path
 import secrets
 import time
 from urllib.parse import urlsplit
-from flask import Flask, abort, flash, redirect, render_template, request, session
+from flask import Flask, abort, flash, g, redirect, render_template, request, session
 from werkzeug.security import check_password_hash
 from werkzeug.exceptions import HTTPException
 from .core import SafeError, from_env
@@ -35,32 +35,46 @@ def create_app(manager=None, credentials=None, origin=None):
     def sign(mac, value):
         return hmac.new(app.secret_key.encode(), (mac + '\0' + value).encode(), hashlib.sha256).hexdigest()
 
+    def reject(reason, status):
+        g.rejection_reason = reason
+        # Only a fixed reason code; never log headers, form data or credentials.
+        app.logger.warning('Request rejected: %s', reason)
+        abort(status)
+
     @app.before_request
     def guard():
         if request.host != parsed.netloc:
-            abort(400)
+            reject('host', 400)
         if request.path == '/healthz' and request.method == 'GET':
             return None
         if 'csrf' not in session:
             session['csrf'] = secrets.token_hex(32)
         if request.method != 'GET':
             token = request.form.get('csrf', '')
-            if (request.headers.get('Origin') != origin or
-                    not hmac.compare_digest(token, session['csrf'])):
-                abort(403)
+            if request.headers.get('Origin') != origin:
+                reject('origin', 403)
+            if not hmac.compare_digest(token.encode(), session['csrf'].encode()):
+                reject('csrf', 403)
         if request.path != '/login' and request.endpoint != 'static' and not session.get('admin'):
             return redirect('/login')
 
     @app.after_request
     def headers(response):
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-                                 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+                                 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
                                  'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
         return response
 
     @app.errorhandler(Exception)
     def failure(e):
         if isinstance(e, HTTPException):
+            messages = {
+                'host': 'Request rejected: management address mismatch. Use the configured HTTPS hostname.',
+                'origin': 'Request rejected: browser origin check failed. Open the configured HTTPS login page directly, reload it, and try again.',
+                'csrf': 'Request rejected: login or form session expired or cookies unavailable. Reload the page, allow cookies for this site, and try again.',
+            }
+            if getattr(g, 'rejection_reason', None) in messages:
+                return messages[g.rejection_reason], e.code
             return 'Request rejected.', e.code
         # Never include exception strings, request bodies or configuration data.
         app.logger.error('Management request failed; details suppressed')
