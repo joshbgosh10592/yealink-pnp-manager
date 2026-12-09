@@ -2,7 +2,7 @@
 
 ## Application and installation tests
 
-**35 tests passed** locally on Python 3.12.14 with the shipped dependency pins. This includes the original application safety/authentication tests plus new installation tests for generated passive manifests, separate networks, credential compatibility and permissions, approved paths/URLs, Caddy append/idempotency, Caddy rollback on failed validation, and failed-update database snapshots. Runtime tests also verify that local address/URL settings are required and are used in generated SIP packets.
+**38 tests passed** locally on Python 3.12.14 with the shipped dependency pins. This includes the original application safety/authentication tests plus new installation tests for generated passive manifests, separate networks, credential compatibility and permissions, approved paths/URLs, Caddy append/idempotency, Caddy rollback on failed validation, and failed-update database snapshots. Password-prompt tests cover retries, length boundaries, cancellation and no password echo. Runtime tests also verify that local address/URL settings are required and are used in generated SIP packets.
 
 Tests substitute Docker/Caddy calls; they do not contact real phones or modify the live Pi. The Caddy rollback test verifies restoration of an isolated fixture file, not the production Caddy instance.
 

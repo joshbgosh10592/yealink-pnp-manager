@@ -8,11 +8,24 @@ import sys
 from werkzeug.security import generate_password_hash
 
 
+def prompt_password():
+    while True:
+        password = getpass.getpass('Choose an admin password (8–256 characters): ')
+        if len(password) < 8:
+            print('Please use at least 8 characters. A longer, unique passphrase is recommended. Try again.')
+            continue
+        if len(password) > 256:
+            print('Please use no more than 256 characters. Try again.')
+            continue
+        if password != getpass.getpass('Repeat password: '):
+            print('Passwords did not match. Please try again.')
+            continue
+        return password
+
+
 def main():
     destination = Path(sys.argv[1] if len(sys.argv) > 1 else '/secrets/auth.json')
-    password = getpass.getpass('New admin password (at least 16 characters): ')
-    if len(password) < 16 or password != getpass.getpass('Repeat password: '):
-        raise SystemExit('Passwords must match and contain at least 16 characters.')
+    password = prompt_password()
     auth = {'username': 'admin', 'password_hash': generate_password_hash(password, method='pbkdf2:sha256:1000000'),
             'session_key': secrets.token_hex(48)}
     # Exclusive create: do not accidentally overwrite a live credential file.

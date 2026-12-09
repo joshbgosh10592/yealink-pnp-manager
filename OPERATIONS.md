@@ -64,7 +64,7 @@ The updater does not prune backups; monitor disk use. Image updates do not updat
 
 ## Authentication, storage and removal
 
-Username is `admin`; the password is interactively chosen and stored only as a salted PBKDF2 hash. The session signing key and password hash are in `secrets/auth.json`, mode 0600. Keep the containing directories private. This is one admin account with a 30-minute sliding session and a global login rate limit, not per-user SSO.
+Username is `admin`; the password is interactively chosen and stored only as a salted PBKDF2 hash. Current source installers accept 8–256 characters and retry short, oversized or mismatched entries without exiting setup. A longer, unique passphrase is recommended, not required. The original v0.2.0 installer/image utility used a 16-character minimum; use the updated host installer for the improved prompts. The session signing key and password hash are in `secrets/auth.json`, mode 0600. Keep the containing directories private. This is one admin account with a 30-minute sliding session and a global login rate limit, not per-user SSO.
 
 No raw SIP packets, credentials or phone config contents are rendered/logged by the app. Audit history is local SQLite and not tamper-evident; history/backups do not automatically expire. Use local disk, not NFS/SMB, for SQLite. Inventory is capped at 2,000 discovered MACs; the UI shows the newest 500 devices, 200 attempts and 200 audit events.
 

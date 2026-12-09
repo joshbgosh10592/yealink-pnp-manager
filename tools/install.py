@@ -166,6 +166,21 @@ def save_json(path, data):
     os.replace(temp, path)
 
 
+def prompt_password():
+    while True:
+        password = getpass.getpass('Choose an admin password (8–256 characters): ')
+        if len(password) < 8:
+            print('Please use at least 8 characters. A longer, unique passphrase is recommended. Try again.')
+            continue
+        if len(password) > 256:
+            print('Please use no more than 256 characters. Try again.')
+            continue
+        if password != getpass.getpass('Repeat password: '):
+            print('Passwords did not match. Please try again.')
+            continue
+        return password
+
+
 def prepare_storage(site):
     root = Path(site['storage'])
     root.mkdir(parents=True, exist_ok=True, mode=0o750)
@@ -197,9 +212,7 @@ def prepare_storage(site):
             raise SetupError('Existing credential format/permissions need local review; not overwritten.')
         print('Reusing existing administrator credentials.')
     else:
-        password = getpass.getpass('Choose an admin password (16–256 characters): ')
-        if not 16 <= len(password) <= 256 or password != getpass.getpass('Repeat password: '):
-            raise SetupError('Passwords must match and contain 16–256 characters.')
+        password = prompt_password()
         salt = secrets.token_hex(16)
         hashed = hashlib.pbkdf2_hmac('sha256', password.encode(), salt.encode(), 1000000).hex()
         value = {'username': 'admin', 'password_hash': 'pbkdf2:sha256:1000000$' + salt + '$' + hashed,
