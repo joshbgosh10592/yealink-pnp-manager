@@ -1,0 +1,170 @@
+import datetime
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+import time
+from urllib.parse import urlsplit
+from flask import Flask, abort, flash, redirect, render_template, request, session
+from werkzeug.security import check_password_hash
+from werkzeug.exceptions import HTTPException
+from .core import SafeError, from_env
+
+
+def create_app(manager=None, credentials=None, origin=None):
+    m = manager or from_env()
+    credentials = credentials or json.loads(Path(os.environ.get('AUTH_FILE', '/secrets/auth.json')).read_text())
+    origin = origin or os.environ['PUBLIC_ORIGIN']
+    parsed = urlsplit(origin)
+    if parsed.scheme != 'https' or parsed.path or parsed.query or parsed.fragment or parsed.username:
+        raise ValueError('PUBLIC_ORIGIN must be an HTTPS origin with no trailing slash')
+    if len(credentials['session_key']) < 64 or not credentials['password_hash'].startswith('pbkdf2:sha256:'):
+        raise ValueError('Use the credential setup utility')
+    app = Flask(__name__)
+    app.config.update(SECRET_KEY=credentials['session_key'], SESSION_COOKIE_SECURE=True,
+                      SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
+                      SESSION_COOKIE_NAME='__Host-phone-manager', SESSION_COOKIE_PATH='/',
+                      PERMANENT_SESSION_LIFETIME=datetime.timedelta(minutes=30),
+                      MAX_CONTENT_LENGTH=8192, MAX_FORM_PARTS=16, MAX_FORM_MEMORY_SIZE=8192,
+                      TRUSTED_HOSTS=[parsed.hostname])
+    with m.connect() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS login_limit(id INTEGER PRIMARY KEY, start REAL, count INTEGER)')
+
+    def sign(mac, value):
+        return hmac.new(app.secret_key.encode(), (mac + '\0' + value).encode(), hashlib.sha256).hexdigest()
+
+    @app.before_request
+    def guard():
+        if request.host != parsed.netloc:
+            abort(400)
+        if request.path == '/healthz' and request.method == 'GET':
+            return None
+        if 'csrf' not in session:
+            session['csrf'] = secrets.token_hex(32)
+        if request.method != 'GET':
+            token = request.form.get('csrf', '')
+            if (request.headers.get('Origin') != origin or
+                    not hmac.compare_digest(token, session['csrf'])):
+                abort(403)
+        if request.path != '/login' and request.endpoint != 'static' and not session.get('admin'):
+            return redirect('/login')
+
+    @app.after_request
+    def headers(response):
+        response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+                                 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+                                 'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
+        return response
+
+    @app.errorhandler(Exception)
+    def failure(e):
+        if isinstance(e, HTTPException):
+            return 'Request rejected.', e.code
+        # Never include exception strings, request bodies or configuration data.
+        app.logger.error('Management request failed; details suppressed')
+        return 'Operation failed. Refresh and check the audit log before retrying.', 500
+
+    @app.route('/healthz')
+    def health():
+        with m.connect() as c:
+            c.execute('SELECT 1').fetchone()
+        return 'ok'
+
+    @app.route('/login', methods=['GET', 'POST'])
+    def login():
+        if request.method == 'POST':
+            now = time.time()
+            with m.connect() as c:
+                c.execute('BEGIN IMMEDIATE')
+                row = c.execute('SELECT * FROM login_limit WHERE id=1').fetchone()
+                count = row['count'] if row and now - row['start'] < 60 else 0
+                start = row['start'] if count else now
+                if count >= 5:
+                    return 'Too many login attempts. Wait one minute.', 429
+                c.execute('INSERT OR REPLACE INTO login_limit VALUES(1,?,?)', (start, count + 1))
+            valid = check_password_hash(credentials['password_hash'], request.form.get('password', ''))
+            if valid and hmac.compare_digest(request.form.get('username', ''), credentials['username']):
+                session.clear()
+                session.update(admin=True, csrf=secrets.token_hex(32))
+                session.permanent = True
+                with m.connect() as c:
+                    m.event(c, 'admin', 'login')
+                return redirect('/')
+            with m.connect() as c:
+                m.event(c, 'anonymous', 'login_failed')
+            flash('Sign-in failed.')
+        return render_template('login.html')
+
+    @app.post('/logout')
+    def logout():
+        session.clear()
+        return redirect('/login')
+
+    @app.get('/')
+    def index():
+        with m.lock(), m.connect() as c:
+            m.expire(c)
+            devices = [dict(r) for r in c.execute('SELECT * FROM devices ORDER BY seen DESC LIMIT 500')]
+            attempts = c.execute('SELECT id,mac,ip,profile,state,created,expires,mode FROM attempts ORDER BY created DESC LIMIT 200').fetchall()
+            events = c.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 200').fetchall()
+            health = c.execute('SELECT * FROM health WHERE id=1').fetchone()
+        for d in devices:
+            try:
+                link = m.link_state(d['mac'])
+                d['preview'] = sign(d['mac'], link)
+                d['link'] = 'Absent' if link == 'absent' else 'Existing approved symlink'
+            except SafeError as e:
+                d['link'], d['preview'] = str(e), None
+        profiles = []
+        for name in m.profiles:
+            try:
+                m.target(name)
+                profiles.append((name, True))
+            except SafeError:
+                profiles.append((name, False))
+        return render_template('index.html', devices=devices, attempts=attempts, events=events,
+                               profiles=profiles, dry=m.dry_run, writes=m.writes,
+                               healthy=health and time.time() - health['beat'] < 10,
+                               listener_mode=health['mode'] if health else 'unknown')
+
+    @app.post('/device/<mac>/<action>')
+    def device(mac, action):
+        try:
+            if request.form.get('confirm') != 'yes':
+                raise SafeError('Explicit confirmation is required.')
+            if action == 'assign':
+                m.assign(mac, request.form.get('profile'))
+            elif action == 'apply':
+                current = m.link_state(mac)
+                if not hmac.compare_digest(sign(mac, current), request.form.get('preview', '')):
+                    raise SafeError('Preview expired or changed. Refresh before applying.')
+                m.apply(mac, current, request.form.get('reviewed_profile', ''))
+            elif action == 'arm':
+                try:
+                    ttl = int(request.form.get('ttl', ''))
+                except ValueError:
+                    raise SafeError('Invalid expiry.') from None
+                m.arm(mac, request.form.get('ip'), ttl, request.form.get('reviewed_profile', ''))
+            else:
+                abort(404)
+            flash('Action recorded. Review the inventory and audit log below.')
+        except SafeError as e:
+            flash(str(e))
+        return redirect('/')
+
+    @app.post('/cancel/<aid>')
+    def cancel(aid):
+        try:
+            m.cancel(aid)
+            flash('Pending attempt cancelled.')
+        except SafeError as e:
+            flash(str(e))
+        return redirect('/')
+
+    @app.template_filter('utc')
+    def utc(value):
+        return datetime.datetime.fromtimestamp(value, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+
+    return app

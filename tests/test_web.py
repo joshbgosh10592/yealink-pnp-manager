@@ -1,0 +1,93 @@
+import re
+from werkzeug.security import generate_password_hash
+from phone_manager.web import create_app
+from tests.test_manager import Base, MAC, ADDR
+
+
+class WebTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.origin = 'https://phones.example.test'
+        self.app = create_app(self.m, {'username':'admin', 'password_hash':generate_password_hash('test-password-only', method='pbkdf2:sha256:1000'), 'session_key':'a'*96}, self.origin)
+        self.client = self.app.test_client()
+
+    def get(self, path='/'):
+        return self.client.get(path, base_url=self.origin)
+
+    def csrf(self):
+        self.get('/login')
+        with self.client.session_transaction(base_url=self.origin) as session:
+            return session['csrf']
+
+    def post(self, path, data=None, origin=None):
+        return self.client.post(path, data=data, base_url=self.origin, headers={'Origin':origin or self.origin})
+
+    def login(self):
+        response = self.post('/login', {'username':'admin','password':'test-password-only','csrf':self.csrf()})
+        self.assertEqual(response.status_code, 302)
+
+    def test_auth_csrf_origin_and_host(self):
+        self.assertEqual(self.get().location, '/login')
+        self.assertEqual(self.post('/login', {'username':'admin','password':'test-password-only'}).status_code, 403)
+        self.assertEqual(self.post('/login', {'csrf':self.csrf()}, 'https://evil.example').status_code, 403)
+        self.assertEqual(self.client.get('/', base_url='https://evil.example').status_code, 400)
+        self.login()
+        self.assertEqual(self.post(f'/device/{MAC}/arm', {}).status_code, 403)
+
+    def test_login_cookie_and_security_headers(self):
+        r = self.get('/login')
+        cookie = r.headers['Set-Cookie']
+        for expected in ('Secure','HttpOnly','SameSite=Strict','__Host-phone-manager'):
+            self.assertIn(expected, cookie)
+        self.assertIn("frame-ancestors 'none'", r.headers['Content-Security-Policy'])
+        self.assertEqual(r.headers['Cache-Control'], 'no-store')
+        css = self.get('/static/style.css')
+        self.assertEqual(css.status_code, 200)
+        css.close()
+
+    def test_gui_no_secrets_and_explicit_action(self):
+        self.login()
+        text = self.get().get_data(as_text=True)
+        self.assertIn(MAC, text)
+        self.assertNotIn('SECRET-CONFIG-PASSWORD', text)
+        self.assertNotIn('test-password-only', text)
+        self.assertIn('does not prove a download', text)
+        self.post(f'/device/{MAC}/assign', {'csrf':self.csrf(),'profile':'staff'})
+        with self.m.connect() as c:
+            self.assertIsNone(c.execute('SELECT profile FROM devices').fetchone()[0])
+        self.post(f'/device/{MAC}/assign', {'csrf':self.csrf(),'profile':'staff','confirm':'yes'})
+        with self.m.connect() as c:
+            self.assertEqual(c.execute('SELECT profile FROM devices').fetchone()[0], 'staff')
+
+    def test_profile_preview_tampering_rejected(self):
+        self.login()
+        self.m.assign(MAC, 'staff')
+        self.post(f'/device/{MAC}/apply', {'csrf':self.csrf(),'confirm':'yes','preview':'tampered'})
+        self.assertFalse((self.root / (MAC + '.cfg')).exists())
+
+    def test_login_throttling(self):
+        token = self.csrf()
+        for _ in range(5):
+            self.assertEqual(self.post('/login', {'csrf':token,'username':'admin','password':'wrong'}).status_code, 200)
+        self.assertEqual(self.post('/login', {'csrf':token}).status_code, 429)
+
+    def test_logout_and_no_get_mutations(self):
+        self.login()
+        self.assertEqual(self.get(f'/device/{MAC}/arm').status_code, 405)
+        self.post('/logout', {'csrf':self.csrf()})
+        self.assertEqual(self.get().location, '/login')
+
+    def test_full_authorized_gui_workflow(self):
+        self.login()
+        self.post(f'/device/{MAC}/assign', {'csrf':self.csrf(), 'profile':'staff', 'confirm':'yes'})
+        page = self.get().get_data(as_text=True)
+        preview = re.search(r'name="preview" value="([a-f0-9]+)"', page)[1]
+        self.post(f'/device/{MAC}/apply', {'csrf':self.csrf(), 'preview':preview, 'reviewed_profile':'staff', 'confirm':'yes'})
+        self.assertTrue((self.root / (MAC + '.cfg')).is_symlink())
+        self.post(f'/device/{MAC}/arm', {'csrf':self.csrf(), 'ip':ADDR[0], 'ttl':'180', 'reviewed_profile':'staff', 'confirm':'yes'})
+        with self.m.connect() as c:
+            aid, state = c.execute('SELECT id,state FROM attempts').fetchone()
+        self.assertEqual(state, 'armed')
+        self.assertFalse(self.sent)
+        self.post('/cancel/' + aid, {'csrf':self.csrf()})
+        self.assertEqual(self.state(aid), 'cancelled')

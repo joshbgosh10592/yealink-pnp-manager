@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!phone_manager/
+!phone_manager/**
+**/__pycache__
+**/*.pyc
