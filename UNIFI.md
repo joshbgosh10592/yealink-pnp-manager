@@ -1,5 +1,7 @@
 # Optional UniFi PoE controls
 
+**Recommended: configure everything in Compose.** Set `UNIFI_ORIGIN`, `UNIFI_API_KEY`, `UNIFI_SITE_ID`, `UNIFI_PHONES_JSON` and optional `UNIFI_CA_PEM` in the web service environment. See [the Compose example](COMPOSE.md#unifi-example). No key/settings files are required. The file-based procedure below is retained for older installations and users who prefer files.
+
 This integration uses the **local UniFi Network Integration API** on a UniFi OS console. Its request/response shapes were checked against the official Network **11.1.61** OpenAPI specification. No legacy username/password login, cloud relay, switch reboot, persistent port-off command, or automatic restart is used.
 
 The feature is disabled without local configuration. With configuration present, previews perform read-only API queries. Power cycling additionally requires both `DRY_RUN=false` and `UNIFI_ALLOW_POWER_CYCLE=true` on the web service, plus explicit confirmation in the GUI. The listener never receives the API key or makes UniFi calls.
@@ -12,7 +14,7 @@ Keep `DRY_RUN: "true"` on both services initially. Add `UNIFI_ALLOW_POWER_CYCLE:
 
 ## 2. Store the key privately
 
-Create a local Network Integration API key in the console's integration settings. Its permissions must permit listing sites/devices/connected clients and executing a port action. Never paste the key into GitHub, chat, stack environment variables, or the GUI.
+Create a local Network Integration API key in the console's integration settings. Its permissions must permit listing sites/devices/connected clients and executing a port action. Keep the key out of GitHub, chat and the GUI. Direct Compose environment configuration is supported; the following alternative stores it in a mounted file.
 
 Save it as `secrets/unifi-api-key` under your existing private runtime storage directory, alongside the existing authentication files. The following host command prompts without echoing the key; replace the example directory with your actual runtime storage path:
 

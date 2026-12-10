@@ -1,3 +1,5 @@
+> For new deployments, use [compose.yaml](compose.yaml) and [COMPOSE.md](COMPOSE.md). The installer/file-based instructions below remain available for existing installations.
+
 # Installation details and recovery
 
 ## One-time setup

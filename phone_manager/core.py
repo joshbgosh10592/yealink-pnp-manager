@@ -30,7 +30,7 @@ class Manager:
         self.data.mkdir(parents=True, exist_ok=True)
         self.db = self.data / 'inventory.sqlite3'
         self.dry_run, self.writes = dry_run, writes
-        self.profiles = json.loads(Path(profiles).read_text())
+        self.profiles = profiles if isinstance(profiles, dict) else json.loads(Path(profiles).read_text())
         if not isinstance(self.profiles, dict) or not self.profiles:
             raise ValueError('Profiles must be a nonempty object')
         for name, path in self.profiles.items():
@@ -234,7 +234,11 @@ def from_env():
     if (ip.version != 4 or VOICE_NETWORK.version != 4 or ip not in VOICE_NETWORK
             or ip in (VOICE_NETWORK.network_address, VOICE_NETWORK.broadcast_address)):
         raise ValueError('Voice address must be a usable IPv4 address in the voice subnet')
+    from .environment import json_setting
+    profiles = json_setting('PROFILES_JSON') if 'PROFILES_JSON' in os.environ else os.environ.get('PROFILES_FILE', '/settings/profiles.json')
+    if 'PROFILES_JSON' in os.environ and not isinstance(profiles, dict):
+        raise ValueError('PROFILES_JSON must be an object mapping profile names to filenames')
     return Manager(os.environ.get('DATA_DIR', '/data'), os.environ.get('CONFIG_DIR', '/config'),
-                   os.environ.get('PROFILES_FILE', '/settings/profiles.json'),
+                   profiles,
                    os.environ.get('DRY_RUN', 'true') != 'false',
                    os.environ.get('ALLOW_SYMLINK_WRITES', 'false') == 'true')

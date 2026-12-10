@@ -1,46 +1,34 @@
 # Yealink PnP Manager
 
-A small, self-hosted inventory and provisioning assistant for Yealink phones. It complements an existing provisioning server and Microsoft Teams SIP Gateway; it is not a PBX.
+A small, self-hosted inventory and provisioning assistant for Yealink phones, including optional confirmed UniFi PoE restarts. Works alongside your existing provisioning server and Microsoft Teams SIP Gateway; it is not a PBX.
 
-**Safe by default:** discovery only, read-only phone configurations, no automatic replies, no DHCP changes, and no automatic reboot. A live provisioning attempt requires explicit, expiring authorization for a particular MAC and IP. SIP acknowledgment is not proof that the configuration was applied.
+## Deploy with Portainer
 
-## Get started
+1. Copy [compose.yaml](compose.yaml) into **Stacks → Add stack → Web editor**.
+2. Edit the addresses, existing configuration directory, profiles and administrator password directly in that file.
+3. Deploy. Docker pulls the image and creates the persistent data volume. The app initializes its database and login automatically.
 
-After this repository and its `v0.2.0` image are published, run this **single command on your Pi**:
+**No clone, installer, `.env`, profiles file, credentials file, or migration script is required.** UniFi's API key and mappings can also be entered directly in Compose. See [COMPOSE.md](COMPOSE.md) for the settings and conversion of an existing install.
 
-```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/joshbgosh10592/yealink-pnp-manager.git && sudo python3 yealink-pnp-manager/tools/install.py
-```
+The Compose-native configuration requires the new **v0.3.0 or later** image. Publish that release from main and wait for its ARM64/amd64 build before deploying this template. Older images do not support these settings. The release workflow now publishes both the explicit version and `latest`; `latest` is not created by merely pushing source to main.
 
-The guided setup downloads the prebuilt image, asks for your existing site settings, prepares private local storage, and starts the manager in passive mode. No Python packages need to be installed on the host. It can back up and add the management site to an existing, bind-mounted Caddyfile, validate it, and restore the original if validation fails. It never moves or rewrites your phone configuration files or model/MAC symlinks.
+You still need your existing external voice macvlan and Caddy bridge, approved phone configuration files and a Caddy HTTPS management route. Those are existing infrastructure, just as they are for other applications behind Caddy. Nothing changes DHCP, VLANs, the provisioning URL, or existing model/MAC symlinks during setup.
 
-You need a Linux ARM64 Pi (or amd64 host), Docker with Compose v2.20+, Git, Python 3.9+, the existing voice macvlan, and an existing Caddy container on a user-defined bridge. You'll supply the provisioning URL, profile filenames, management hostname and allowed administrator subnet. DNS and trusting Caddy's internal certificate authority remain site-specific one-time steps.
+## Update
 
-**Prefer Portainer to own the stack?** Add `--prepare-only` to the install command. Then paste `/opt/yealink-pnp-manager/portainer-stack.json` into Portainer's stack editor and deploy. The default command uses Docker Compose: its containers are visible in Portainer, but its stack remains externally managed. Choose one owner; do not deploy it twice.
+With `:latest`, open the existing Portainer stack, choose **Update the stack**, and enable **Re-pull image and redeploy**. This is a manual update; running containers do not update themselves. A version tag can be used instead for a fixed release.
 
-## Update later
+Keep the same data volume/bind mount and stack name to preserve inventory. Save the old stack and back up stopped application data before upgrades. Updates preserve your Compose settings, including live mode; set `DRY_RUN: "true"` before an update when you want passive startup.
 
-For a command-line-owned installation, once the next release exists:
+## Controls
 
-```sh
-sudo python3 /opt/yealink-pnp-manager/manager.py update v0.2.1
-```
+- Passive SIP PnP discovery at `224.0.1.75:5060`, SQLite inventory and web GUI.
+- Password login, exact Origin checks, CSRF protection and secure session cookies.
+- Explicit profile assignment and guarded MAC-symlink changes; no config contents displayed.
+- One-shot provisioning windows up to one hour. Unarmed devices receive no replies.
+- Optional [UniFi PoE controls](UNIFI.md): preview, confirmation, simulation and audit history.
+- ARM64 Raspberry Pi and amd64 container images; minimal Python dependencies.
 
-The updater pulls the release, pins its image digest, backs up the stopped database, and restarts **in passive mode**. There is no unattended updating or floating `latest` tag. Portainer-owned stacks are updated through Portainer instead; the script refuses to create a competing stack.
+Defaults are passive, configuration files are read-only, and PoE writes are disabled. A SIP acknowledgment is not proof that the phone applied configuration; a UniFi acknowledgment is not proof that the phone restarted.
 
-## What's included
-
-- Passive SIP PnP discovery at `224.0.1.75:5060`, SQLite inventory and a small web GUI.
-- Password login, CSRF protection, secure cookies and restricted HTTPS management through existing Caddy.
-- Approved profiles and explicit, guarded MAC-symlink changes; no config editor or config-content display.
-- One-shot provisioning with expiry, cancellation, transaction-matched acknowledgment and audit history.
-- GitHub Actions tests and ARM64/amd64 images in GitHub Container Registry.
-- Guided first installation, existing-manager state reuse, and a backup-before-update command.
-
-Site addresses and credentials are supplied locally. Public tests use documentation IP ranges and a synthetic device. Actual `.cfg` files, credentials, database, Caddy backups and generated deployment settings belong outside this repository.
-
-See [publishing](PUBLISH.md), [installation details and recovery](OPERATIONS.md), and [test results and limitations](VALIDATION.md).
-
-## Optional UniFi PoE restart
-
-[UniFi setup and Portainer instructions](UNIFI.md) cover API-key storage, certificate trust, approved phone-to-port mappings, simulation and explicit one-shot power cycling. Disabled by default; there are no automatic reboots.
+The older file-based installer remains compatible for existing deployments; it is no longer the recommended first-install path. See [operations and recovery](OPERATIONS.md), [publishing](PUBLISH.md), and [verification status](VALIDATION.md).

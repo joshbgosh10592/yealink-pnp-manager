@@ -20,11 +20,14 @@ class NoRedirect(HTTPRedirectHandler):
 class UniFiAPI:
     def __init__(self, config):
         self.base = config['origin'].rstrip('/') + '/proxy/network/integration/v1'
-        key = Path(config.get('api_key_file', '/secrets/unifi-api-key')).read_text().strip()
+        key = (os.environ['UNIFI_API_KEY'] if 'UNIFI_API_KEY' in os.environ else
+               Path(config.get('api_key_file', '/secrets/unifi-api-key')).read_text()).strip()
         if not key or len(key) > 4096 or any(c.isspace() for c in key):
             raise SafeError('UniFi API key file is invalid.')
         self.key = key
         context = ssl.create_default_context(cafile=config.get('ca_file'))
+        if config.get('ca_pem'):
+            context.load_verify_locations(cadata=config['ca_pem'])
         self.opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirect())
 
     def request(self, path, body=None):
@@ -48,10 +51,19 @@ class UniFiAPI:
 
 def read_config():
     path = Path(os.environ.get('UNIFI_CONFIG_FILE', '/settings/unifi.json'))
-    if not path.exists():
+    if 'UNIFI_ORIGIN' in os.environ:
+        if not os.environ['UNIFI_ORIGIN'].strip():
+            return None
+    elif not path.exists():
         return None
     try:
-        c = json.loads(path.read_text())
+        if 'UNIFI_ORIGIN' in os.environ:
+            c = {'origin':os.environ['UNIFI_ORIGIN'], 'site_id':os.environ.get('UNIFI_SITE_ID', ''),
+                 'phones':json.loads(os.environ.get('UNIFI_PHONES_JSON', '{}'))}
+            if os.environ.get('UNIFI_CA_PEM'):
+                c['ca_pem'] = os.environ['UNIFI_CA_PEM']
+        else:
+            c = json.loads(path.read_text())
         p = urlsplit(c['origin'])
         if p.scheme != 'https' or not p.hostname or p.username or p.password or p.path not in ('', '/') or p.query or p.fragment:
             raise ValueError()

@@ -1,0 +1,66 @@
+# Paste into Portainer > Stacks > Add stack > Web editor.
+# Replace example addresses/paths and ADMIN_PASSWORD before deploying.
+# Literal $ in passwords/API keys must be written as $$ in Compose.
+x-image: &image ghcr.io/joshbgosh10592/yealink-pnp-manager:latest
+x-phone-config: &phone-config /srv/yealink:/config:ro
+x-phone-settings: &phone-settings
+  PROVISION_URL: "http://provisioning.example.invalid/"
+  VOICE_IP: &voice-ip "192.0.2.5"
+  VOICE_CIDR: "192.0.2.0/24"
+  PROFILES_JSON: '{"staff":"yealink-staff.cfg","common-area":"yealink-common-area.cfg"}'
+  DRY_RUN: "true"
+
+services:
+  phone-manager:
+    image: *image
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    environment:
+      <<: *phone-settings
+      PUBLIC_ORIGIN: "https://phones.example.invalid"
+      ADMIN_USERNAME: "admin"
+      ADMIN_PASSWORD: "CHANGE-ME-BEFORE-DEPLOYING"
+      ALLOW_SYMLINK_WRITES: "false"
+      # Optional UniFi: leave the origin blank to disable.
+      UNIFI_ORIGIN: ""
+      UNIFI_API_KEY: ""
+      UNIFI_SITE_ID: ""
+      UNIFI_PHONES_JSON: '{}'
+      UNIFI_ALLOW_POWER_CYCLE: "false"
+      # Optional PEM CA certificate, as a YAML | multiline string.
+      UNIFI_CA_PEM: ""
+    volumes:
+      - phone-data:/data
+      - *phone-config
+    networks:
+      management:
+        aliases: [yealink-pnp-manager-web]
+
+  phone-listener:
+    image: *image
+    command: ["python", "-m", "phone_manager.sip"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment: *phone-settings
+    volumes:
+      - phone-data:/data
+      - *phone-config
+    networks:
+      voice:
+        ipv4_address: *voice-ip
+
+volumes:
+  phone-data:
+
+networks:
+  management:
+    external: true
+    name: caddy_default
+  voice:
+    external: true
+    name: voice_macvlan

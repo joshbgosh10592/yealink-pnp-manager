@@ -33,16 +33,21 @@ def inventory(api, site=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--origin', required=True, help='Local UDM HTTPS origin')
+    p.add_argument('--origin', default=__import__('os').environ.get('UNIFI_ORIGIN'), help='Local UDM HTTPS origin')
     p.add_argument('--site', help='Site UUID; omit to list sites')
     p.add_argument('--ca-file')
     args = p.parse_args()
     from urllib.parse import urlsplit
+    if not args.origin:
+        p.error('Set UNIFI_ORIGIN or pass --origin.')
     u = urlsplit(args.origin)
     if u.scheme != 'https' or not u.hostname or u.username or u.password or u.path not in ('','/') or u.query or u.fragment:
         p.error('Use an HTTPS origin without credentials or a path.')
     try:
         config = {'origin':args.origin}
+        import os
+        if os.environ.get('UNIFI_CA_PEM'):
+            config['ca_pem'] = os.environ['UNIFI_CA_PEM']
         if args.ca_file:
             config['ca_file'] = args.ca_file
         print(json.dumps(inventory(UniFiAPI(config), args.site), indent=2))

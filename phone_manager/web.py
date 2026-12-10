@@ -12,11 +12,12 @@ from werkzeug.security import check_password_hash
 from werkzeug.exceptions import HTTPException
 from .core import ARM_WINDOWS, SafeError, from_env
 from .unifi import PoE
+from .environment import credentials as environment_credentials
 
 
 def create_app(manager=None, credentials=None, origin=None, poe=None):
     m = manager or from_env()
-    credentials = credentials or json.loads(Path(os.environ.get('AUTH_FILE', '/secrets/auth.json')).read_text())
+    credentials = credentials or environment_credentials(m)
     origin = origin or os.environ['PUBLIC_ORIGIN']
     parsed = urlsplit(origin)
     if parsed.scheme != 'https' or parsed.path or parsed.query or parsed.fragment or parsed.username:

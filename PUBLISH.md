@@ -53,3 +53,7 @@ For subsequent releases, push reviewed changes, let tests pass, then create a ne
 The updater takes a stopped database snapshot but does not promise arbitrary schema downgrade compatibility. Restore the database snapshot together with its matching image when rolling back.
 
 The workflow follows [GitHub's container publishing pattern](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images) and [Docker's multi-platform build guidance](https://docs.docker.com/build/ci/github-actions/multi-platform/).
+
+## Compose-native releases
+
+Version v0.3.0 introduces environment-only configuration and the Compose template. Stable tag builds now publish `latest` in addition to their version. Do not move existing version tags. Publish increasing releases; an old-tag rebuild also moves `latest`. CI validates Compose, builds a Linux image and checks non-root first startup and persistent authentication before the multi-architecture release build.
