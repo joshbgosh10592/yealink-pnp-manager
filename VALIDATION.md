@@ -2,7 +2,7 @@
 
 ## Application and installation tests
 
-**82 tests passed** locally on Python 3.12.14 with the shipped dependency pins. This includes the original application safety/authentication tests plus new installation tests for generated passive manifests, separate networks, credential compatibility and permissions, approved paths/URLs, Caddy append/idempotency, Caddy rollback on failed validation, and failed-update database snapshots. Installer-summary tests verify URL normalization, complete non-secret output and read-only inspection of legacy settings. Password-prompt tests cover retries, length boundaries, cancellation and no password echo. Runtime tests also verify that local address/URL settings are required and are used in generated SIP packets.
+**92 tests passed** locally on Python 3.12.14 with the shipped dependency pins. This includes the original application safety/authentication tests plus new installation tests for generated passive manifests, separate networks, credential compatibility and permissions, approved paths/URLs, Caddy append/idempotency, Caddy rollback on failed validation, and failed-update database snapshots. Installer-summary tests verify URL normalization, complete non-secret output and read-only inspection of legacy settings. Password-prompt tests cover retries, length boundaries, cancellation and no password echo. Runtime tests also verify that local address/URL settings are required and are used in generated SIP packets.
 
 Tests substitute Docker/Caddy calls; they do not contact real phones or modify the live Pi. The Caddy rollback test verifies restoration of an isolated fixture file, not the production Caddy instance.
 
@@ -67,3 +67,7 @@ Three additional tests verify explicit opt-out uses a per-client TLS context, ke
 ## Home-page assigned port
 
 Three new tests cover saved switch-name persistence, dashboard rendering without API access, older mapping name refresh without changing its version, Compose mapping precedence, and controller scoping. User screenshots demonstrate successful live switch/PoE-port discovery; actual physical power cycling and configuration application are still not independently verified.
+
+## Combined profile assignment
+
+Ten additional tests cover confirmed profile/link updates, None removal, model/profile-file preservation, idempotent existing links, active-attempt and stale-page rejection, passive-mode immutability, safe refusal of regular/broken/external/paused targets, cleanup after rename failures, and fixed permission/read-only/full-storage errors without inventory changes or sensitive details. The live host filesystem permissions have not been independently inspected; a writable Docker bind alone does not establish directory write access.

@@ -24,7 +24,7 @@ Keep the same data volume/bind mount and stack name to preserve inventory. Save 
 
 - Passive SIP PnP discovery at `224.0.1.75:5060`, SQLite inventory and web GUI.
 - Password login, exact Origin checks, CSRF protection and secure session cookies.
-- Explicit profile assignment and guarded MAC-symlink changes; no config contents displayed.
+- One confirmed profile assignment applies its MAC symlink; None safely removes that link (v0.3.4+). No config contents are displayed.
 - One-shot provisioning windows up to one hour. Unarmed devices receive no replies.
 - Optional [UniFi PoE controls](UNIFI.md): GUI site/switch discovery and port selection, connection diagnostics, confirmation, simulation and audit history (v0.3.1+).
 - ARM64 Raspberry Pi and amd64 container images; minimal Python dependencies.

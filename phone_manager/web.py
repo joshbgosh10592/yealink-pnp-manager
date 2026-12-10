@@ -134,7 +134,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             d['assigned_port'] = assigned_ports.get(d['mac'])
             try:
                 link = m.link_state(d['mac'])
-                d['preview'] = sign(d['mac'], link)
+                d['preview'] = sign(d['mac'], json.dumps([d['profile'], link]))
                 d['link'] = 'Absent' if link == 'absent' else 'Existing approved symlink'
             except SafeError as e:
                 d['link'], d['preview'] = str(e), None
@@ -156,12 +156,20 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             if request.form.get('confirm') != 'yes':
                 raise SafeError('Explicit confirmation is required.')
             if action == 'assign':
-                m.assign(mac, request.form.get('profile'))
-            elif action == 'apply':
+                profile = request.form.get('profile')
+                if profile is None:
+                    raise SafeError('Select a profile or None.')
                 current = m.link_state(mac)
-                if not hmac.compare_digest(sign(mac, current), request.form.get('preview', '')):
-                    raise SafeError('Preview expired or changed. Refresh before applying.')
-                m.apply(mac, current, request.form.get('reviewed_profile', ''))
+                with m.connect() as c:
+                    d = c.execute('SELECT profile FROM devices WHERE mac=?', (mac,)).fetchone()
+                if not d or not hmac.compare_digest(sign(mac, json.dumps([d['profile'], current])), request.form.get('preview', '')):
+                    raise SafeError('Assignment preview changed or expired. Refresh and confirm again.')
+                result = m.change_assignment(mac, profile or None, current, d['profile'])
+                flash({'simulated':'Assignment simulated. Inventory and symlinks were not changed.',
+                       'applied':'Profile assigned and its MAC symlink is in place.',
+                       'cleared':'Assignment cleared. The approved MAC symlink is absent; profile files and model links were not changed.'}[result])
+            elif action == 'apply':
+                raise SafeError('The separate apply step has been removed. Refresh and use Assign profile.')
             elif action == 'arm':
                 try:
                     ttl = int(request.form.get('ttl', ''))
@@ -170,9 +178,8 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                 m.arm(mac, request.form.get('ip'), ttl, request.form.get('reviewed_profile', ''))
             else:
                 abort(404)
-            flash({'assign': 'Assignment saved. Next, review the configuration link in step 2.',
-                   'apply': 'Link change simulated; no files changed.' if m.dry_run or not m.writes else 'Configuration link applied. You can now authorize provisioning in step 3.',
-                   'arm': 'One-shot authorization recorded. Waiting for this device to send discovery.'}[action])
+            if action == 'arm':
+                flash('One-shot authorization recorded. Waiting for this device to send discovery.')
         except SafeError as e:
             flash(str(e))
         return redirect('/')

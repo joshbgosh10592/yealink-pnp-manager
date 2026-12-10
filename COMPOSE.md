@@ -106,4 +106,18 @@ Under `services.phone-manager.environment`:
 
 To apply MAC symlink changes, change the end of `x-phone-config` from `:/config:ro` to `:/config:rw`. The existing directory must also allow the app's UID 10001 to write links. Keep the services' separate `read_only: true` root-filesystem setting. For PoE and provisioning through already-correct links only, `ALLOW_SYMLINK_WRITES` can remain false and the config mount can stay read-only.
 
-Keep your existing UniFi connection settings, including `UNIFI_VERIFY_TLS` as chosen. Update/redeploy the stack. These flags permit actions but do not automatically arm, provision or restart phones. Review/apply the profile link, arm the device, then separately confirm a PoE restart when ready. Arming requires a phone discovery within the last 15 minutes; if it is stale, first obtain fresh discovery (an explicitly confirmed PoE restart can prompt it), then arm and perform the provisioning restart.
+Keep your existing UniFi connection settings, including `UNIFI_VERIFY_TLS` as chosen. Update/redeploy the stack. These flags permit actions but do not automatically arm, provision or restart phones. Confirm the profile assignment (which applies its MAC link), arm the device, then separately confirm a PoE restart when ready. Arming requires a phone discovery within the last 15 minutes; if it is stale, first obtain fresh discovery (an explicitly confirmed PoE restart can prompt it), then arm and perform the provisioning restart.
+
+## Permission denied when assigning a profile
+
+A `:rw` mount permits writes through Docker; it does not override Linux ownership or ACLs on the host directory. The app runs as UID 10001. Keep the container root filesystem `read_only: true`; that setting is separate from the writable `/config` bind mount.
+
+On the Docker host, inspect the existing configuration directory with `ls -ldn /your/existing/Yealink`. If the new GUI reports a directory-permission failure, the host administrator can grant the app directory access without changing ownership or permissions of every phone file. On a filesystem with POSIX ACL support, for example:
+
+```sh
+sudo setfacl -m u:10001:rwx /your/existing/Yealink
+```
+
+Replace the example path with the actual host directory bound to `/config`. This grants access to that directory only; do not recursively chown/chmod all existing phone files or run the app as root to work around it. Parent/nested target directories must remain traversable. If `setfacl` is unavailable or the filesystem does not support ACLs, have the host administrator choose an appropriate shared-group/directory permission instead.
+
+All configured profiles from `PROFILES_JSON` are listed; missing/unsafe targets are marked unavailable. Assigning a profile now applies the MAC symlink in the same confirmed action (v0.3.4+). **None** clears the assignment and removes only its approved MAC symlink. With `DRY_RUN=true` or `ALLOW_SYMLINK_WRITES=false`, the button explicitly simulates and changes neither inventory nor symlinks.

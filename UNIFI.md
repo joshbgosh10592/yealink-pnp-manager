@@ -41,7 +41,7 @@ Return to the dashboard, choose **Review PoE restart**, verify the saved switch 
 
 When ready, set `UNIFI_ALLOW_POWER_CYCLE: "true"` on the web service and the shared `DRY_RUN: "false"` for both services, then update the stack. Create a new preview and separately confirm **Power-cycle this PoE port**. This interrupts any active phone call. Merely enabling the feature or saving a mapping never restarts a device.
 
-For provisioning, assign/apply the profile and arm its one-shot window first, then confirm the PoE cycle. Symlink-write permission is independent; unarmed phones receive no SIP replies.
+For provisioning, confirm the profile assignment (including its MAC symlink) and arm its one-shot window first, then confirm the PoE cycle. Symlink-write permission is independent; unarmed phones receive no SIP replies.
 
 ## Connection diagnostics
 

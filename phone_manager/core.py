@@ -1,4 +1,5 @@
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -153,6 +154,65 @@ class Manager:
                 if temp.is_symlink():
                     temp.unlink()
             self.event(c, 'admin', 'symlink_applied', mac, profile=d['profile'])
+
+    def change_assignment(self, mac, profile, expected_link, expected_profile):
+        """One confirmed action; update inventory only after the link succeeds."""
+        with self.lock(), self.connect() as c:
+            self.expire(c)
+            d = c.execute('SELECT * FROM devices WHERE mac=?', (mac,)).fetchone()
+            if not d:
+                raise SafeError('Device has not been discovered.')
+            if d['profile'] != expected_profile or self.link_state(mac) != expected_link:
+                raise SafeError('Assignment or symlink changed. Refresh and confirm again.')
+            if c.execute("SELECT 1 FROM attempts WHERE mac=? AND state IN ('armed','claimed','notify_sent')", (mac,)).fetchone():
+                raise SafeError('Cancel or finish the active provisioning attempt before changing the assignment.')
+            target = self.target(profile) if profile is not None else None
+            if self.dry_run or not self.writes:
+                self.event(c, 'admin', 'assignment_dry_run', mac, profile=profile)
+                return 'simulated'
+            destination = self.root / (mac + '.cfg')
+            unchanged = (expected_link == 'absent' if target is None else
+                         expected_link != 'absent' and (self.root / expected_link).resolve() == target)
+            self.event(c, 'admin', 'assignment_change_requested', mac, profile=profile)
+            c.commit()  # retain intent even if filesystem mutation fails
+            temporary = self.root / ('.phone-manager-' + uuid.uuid4().hex)
+            try:
+                if not unchanged:
+                    if target is not None:
+                        os.symlink(os.path.relpath(target, self.root), temporary)
+                    if self.link_state(mac) != expected_link:
+                        raise SafeError('Symlink changed during update. Refresh before trying again.')
+                    if target is None:
+                        destination.unlink()  # link_state permits only an approved MAC symlink
+                    else:
+                        os.replace(temporary, destination)
+            except OSError as e:
+                self.event(c, 'admin', 'assignment_write_failed', mac, profile=profile)
+                c.commit()
+                if e.errno in (errno.EACCES, errno.EPERM):
+                    message = 'Assignment not saved: host directory permissions prevent this app from changing the MAC symlink. Grant the container user write and traverse access to the configuration directory; see COMPOSE.md.'
+                elif e.errno == errno.EROFS:
+                    message = 'Assignment not saved: configuration mount is read-only. Use /config:rw and redeploy the stack.'
+                elif e.errno in (errno.ENOSPC, errno.EDQUOT):
+                    message = 'Assignment not saved: configuration storage is full or its quota is exceeded.'
+                else:
+                    message = 'Assignment not saved: filesystem operation failed. Check the configuration mount and host filesystem.'
+                raise SafeError(message) from None
+            finally:
+                try:
+                    if temporary.is_symlink():
+                        temporary.unlink()
+                except OSError:
+                    self.event(c, 'admin', 'assignment_temp_cleanup_failed', mac)
+                    c.commit()
+            try:
+                c.execute('UPDATE devices SET profile=? WHERE mac=?', (profile, mac))
+                self.event(c, 'admin', 'assignment_cleared' if profile is None else 'assignment_applied', mac, profile=profile)
+                c.commit()
+            except sqlite3.Error:
+                c.rollback()
+                raise SafeError('The link may have changed, but inventory could not be saved. Refresh and review the assignment before retrying.') from None
+            return 'cleared' if profile is None else 'applied'
 
     def arm(self, mac, expected_ip, ttl, expected_profile=None):
         if ttl not in dict(ARM_WINDOWS):

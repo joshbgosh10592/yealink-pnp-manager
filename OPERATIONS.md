@@ -56,7 +56,7 @@ When ready for an explicitly authorized test, edit the managed stack in its owne
 - Set `DRY_RUN` to the string `false` in **both** services.
 - If you need the GUI to change MAC symlinks, set web `ALLOW_SYMLINK_WRITES` to `true`, change only web's `/config` mount to `read_only: false`, and grant UID 10001 write/traverse access to that directory. The listener's config mount remains read-only.
 - Redeploy both services. A listener restart disarms prior unfinished attempts.
-- Review a single device's MAC/IP and assigned profile, explicitly apply a link change if needed, then explicitly arm a short one-shot window. No phone reboot is sent.
+- Review a single device's MAC/IP and assigned profile, confirm the profile assignment and its link change if needed, then explicitly arm a short one-shot window. No phone reboot is sent.
 
 Never replace an existing regular file or restore a `.cfg.pause` simply to make provisioning proceed. The manager refuses those cases for review. Link changes use atomic rename and application locks, but external editors do not honor those locks; stop concurrent config editing. Configuration file contents are not fingerprinted, so in-place target edits are not detected.
 
@@ -102,10 +102,17 @@ To stop new responses, stop the listener; packets already sent cannot be withdra
 
 ## Assignment and authorization windows
 
-1. Choose a profile, check **Confirm assignment**, and select **Save assignment**. This saves inventory only.
-2. Review and apply the configuration link (or simulate it in passive mode).
-3. Choose 1, 3, 5, 15, or 30 minutes, or 1 hour, then explicitly authorize this device once. The default remains 3 minutes.
+1. Choose a profile, check **Confirm assignment and symlink change**, and select **Assign profile**. In live/write-enabled mode this updates the MAC symlink and inventory together in one action. Choose **None** to remove only the approved MAC symlink and clear the assignment. In simulation mode neither inventory nor links change. The old separate apply step is removed in v0.3.4.
+2. Choose 1, 3, 5, 15, or 30 minutes, or 1 hour, then explicitly authorize this device once. The default remains 3 minutes.
 
 Longer windows allow more time for the next phone discovery; they never enable repeated provisioning. One attempt consumes the authorization, even if delivery fails. Cancel an unused authorization in Provisioning history. A restart interrupts pending attempts. The existing provisioning URL remains available independently of authorization.
 
 Optional, explicitly confirmed UniFi PoE power cycling is documented in [UNIFI.md](UNIFI.md). These UI/window changes require a new image release; updating the source checkout alone does not update a running Portainer stack.
+
+## Assignment write failures (v0.3.4+)
+
+The GUI reports directory permission failures, a read-only mount, or full storage with fixed, non-sensitive messages and records `assignment_write_failed`. A normal filesystem failure leaves the prior inventory assignment intact. Already-correct approved links are not rewritten.
+
+An intent event (`assignment_change_requested`, or older `symlink_change_requested`) without a completion event does not prove success. Filesystem changes and SQLite cannot form a single atomic transaction: if storage fails after a link changes but before inventory commits, the interface says to refresh and review. Retry only after reviewing the current link. Provisioning still checks that the physical link matches inventory. Stop external config edits during an assignment change.
+
+**None** never deletes profile files, model symlinks, regular MAC files, paused files, or unsafe/unapproved links. It does not undo configuration already applied on a phone. It also leaves the phone's UniFi port mapping intact.

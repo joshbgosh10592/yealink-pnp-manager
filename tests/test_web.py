@@ -26,6 +26,11 @@ class WebTests(Base):
         response = self.post('/login', {'username':'admin','password':'test-password-only','csrf':self.csrf()})
         self.assertEqual(response.status_code, 302)
 
+    def assignment(self, profile):
+        page = self.get().get_data(as_text=True)
+        preview = re.search(r'name="preview" value="([a-f0-9]+)"', page)[1]
+        return self.post(f'/device/{MAC}/assign', {'csrf':self.csrf(), 'profile':profile, 'confirm':'yes', 'preview':preview})
+
     def test_auth_csrf_origin_and_host(self):
         self.assertEqual(self.get().location, '/login')
         self.assertEqual(self.post('/login', {'username':'admin','password':'test-password-only'}).status_code, 403)
@@ -66,21 +71,22 @@ class WebTests(Base):
         self.assertIn(MAC, text)
         self.assertIn('Confirm assignment', text)
         self.assertIn('Expires in 1 hour', text)
-        self.assertIn('Save a profile assignment in step 1', text)
+        self.assertIn('None — remove MAC symlink', text)
+        self.assertNotIn('Review symlink change', text)
         self.assertNotIn('SECRET-CONFIG-PASSWORD', text)
         self.assertNotIn('test-password-only', text)
         self.assertIn('does not prove a download', text)
         self.post(f'/device/{MAC}/assign', {'csrf':self.csrf(),'profile':'staff'})
         with self.m.connect() as c:
             self.assertIsNone(c.execute('SELECT profile FROM devices').fetchone()[0])
-        self.post(f'/device/{MAC}/assign', {'csrf':self.csrf(),'profile':'staff','confirm':'yes'})
+        self.assignment('staff')
         with self.m.connect() as c:
             self.assertEqual(c.execute('SELECT profile FROM devices').fetchone()[0], 'staff')
 
     def test_profile_preview_tampering_rejected(self):
         self.login()
         self.m.assign(MAC, 'staff')
-        self.post(f'/device/{MAC}/apply', {'csrf':self.csrf(),'confirm':'yes','preview':'tampered'})
+        self.post(f'/device/{MAC}/assign', {'csrf':self.csrf(),'profile':'staff','confirm':'yes','preview':'tampered'})
         self.assertFalse((self.root / (MAC + '.cfg')).exists())
 
     def test_login_throttling(self):
@@ -97,10 +103,7 @@ class WebTests(Base):
 
     def test_full_authorized_gui_workflow(self):
         self.login()
-        self.post(f'/device/{MAC}/assign', {'csrf':self.csrf(), 'profile':'staff', 'confirm':'yes'})
-        page = self.get().get_data(as_text=True)
-        preview = re.search(r'name="preview" value="([a-f0-9]+)"', page)[1]
-        self.post(f'/device/{MAC}/apply', {'csrf':self.csrf(), 'preview':preview, 'reviewed_profile':'staff', 'confirm':'yes'})
+        self.assignment('staff')
         self.assertTrue((self.root / (MAC + '.cfg')).is_symlink())
         self.post(f'/device/{MAC}/arm', {'csrf':self.csrf(), 'ip':ADDR[0], 'ttl':'3600', 'reviewed_profile':'staff', 'confirm':'yes'})
         with self.m.connect() as c:
@@ -109,3 +112,24 @@ class WebTests(Base):
         self.assertFalse(self.sent)
         self.post('/cancel/' + aid, {'csrf':self.csrf()})
         self.assertEqual(self.state(aid), 'cancelled')
+
+    def test_none_confirmation_removes_link_and_clears_inventory(self):
+        self.login()
+        self.assignment('staff')
+        self.assignment('')
+        self.assertFalse((self.root / (MAC + '.cfg')).is_symlink())
+        with self.m.connect() as c:
+            self.assertIsNone(c.execute('SELECT profile FROM devices').fetchone()[0])
+        self.assertIn('Assignment cleared', self.get().get_data(as_text=True))
+
+    def test_filesystem_error_is_actionable_not_generic_500(self):
+        import errno
+        from unittest.mock import patch
+        self.login()
+        with patch('phone_manager.core.os.symlink', side_effect=PermissionError(errno.EACCES, 'PRIVATE-DETAIL')):
+            self.assertEqual(self.assignment('staff').status_code, 302)
+        page = self.get().get_data(as_text=True)
+        self.assertIn('host directory permissions', page)
+        self.assertNotIn('PRIVATE-DETAIL', page)
+        with self.m.connect() as c:
+            self.assertIsNone(c.execute('SELECT profile FROM devices').fetchone()[0])
