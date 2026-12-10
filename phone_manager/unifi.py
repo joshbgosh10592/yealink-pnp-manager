@@ -193,6 +193,30 @@ class PoE:
                 device TEXT NOT NULL, port INTEGER NOT NULL, version TEXT NOT NULL,
                 PRIMARY KEY(controller,mac), UNIQUE(controller,site,device,port))''')
 
+            c.execute('''CREATE TABLE IF NOT EXISTS poe_switch_names (
+                controller TEXT NOT NULL, site TEXT NOT NULL, device TEXT NOT NULL,
+                label TEXT NOT NULL, PRIMARY KEY(controller,site,device))''')
+
+    def remember_switches(self, config, site, switches):
+        with self.m.connect() as c:
+            c.executemany('INSERT OR REPLACE INTO poe_switch_names VALUES(?,?,?,?)',
+                          [(self.controller(config), site, d['id'], str(d['name'])[:100]) for d in switches])
+
+    def assigned_ports(self):
+        # Dashboard uses saved metadata only; a controller outage must not stall it.
+        try:
+            config = self.settings()
+        except SafeError:
+            return {}
+        controller = self.controller(config)
+        with self.m.connect() as c:
+            mappings = {r['mac']:dict(r) for r in c.execute('SELECT * FROM poe_mappings WHERE controller=?', (controller,))}
+            names = {(r['site'],r['device']):r['label'] for r in c.execute('SELECT * FROM poe_switch_names WHERE controller=?', (controller,))}
+        for mac, target in config['phones'].items():
+            mappings[mac] = {'site':config['site_id'], 'device':target['device_id'], 'port':target['port']}
+        return {mac:{'label':names.get((r['site'],r['device'])), 'device':r['device'], 'port':r['port']}
+                for mac,r in mappings.items()}
+
     def settings(self, mac=None):
         config = self.config_loader()
         if config is None:
@@ -235,6 +259,7 @@ class PoE:
         if site:
             switches = [{'id':identifier(x['id']), 'name':str(x.get('name', 'Switch'))[:100]}
                         for x in paginated(api, '/sites/' + site + '/devices') if 'switching' in x.get('features', [])]
+            self.remember_switches(config, site, switches)
         if device:
             device = identifier(device)
             if device not in {x['id'] for x in switches}:
@@ -332,7 +357,9 @@ class PoE:
             port = ports[0]
             if port.get('state') != 'UP' or port.get('poe', {}).get('enabled') is not True or port['poe'].get('state') != 'UP':
                 raise SafeError('Approved port is not actively supplying PoE.')
-            return api, d['ip'], str(device.get('name', 'Switch'))[:100]
+            label = str(device.get('name', 'Switch'))[:100]
+            self.remember_switches(config, config['site_id'], [{'id':target['device_id'], 'name':label}])
+            return api, d['ip'], label
         except SafeError:
             raise
         except Exception:

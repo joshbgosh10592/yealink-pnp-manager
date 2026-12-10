@@ -86,3 +86,24 @@ For PoE, additionally set `UNIFI_ALLOW_POWER_CYCLE: "true"`; each physical power
 ## Releases and latest
 
 Stable version-tag builds publish both the versioned image and `latest` after tests and container smoke checks pass. Publish increasing versions; `latest` identifies the most recently completed stable-tag build, not necessarily the numerically largest tag if old tags are rebuilt. Source pushes to main run checks but do not publish images. Portainer must re-pull/redeploy to install a newer image.
+
+## Exact changes from passive to live
+
+These are runtime settings in the existing Portainer stack editor, not image-build arguments.
+
+In the shared `x-phone-settings` block (inherited by both services):
+
+```yaml
+  DRY_RUN: "false"
+```
+
+Under `services.phone-manager.environment`:
+
+```yaml
+      UNIFI_ALLOW_POWER_CYCLE: "true"
+      ALLOW_SYMLINK_WRITES: "true"
+```
+
+To apply MAC symlink changes, change the end of `x-phone-config` from `:/config:ro` to `:/config:rw`. The existing directory must also allow the app's UID 10001 to write links. Keep the services' separate `read_only: true` root-filesystem setting. For PoE and provisioning through already-correct links only, `ALLOW_SYMLINK_WRITES` can remain false and the config mount can stay read-only.
+
+Keep your existing UniFi connection settings, including `UNIFI_VERIFY_TLS` as chosen. Update/redeploy the stack. These flags permit actions but do not automatically arm, provision or restart phones. Review/apply the profile link, arm the device, then separately confirm a PoE restart when ready. Arming requires a phone discovery within the last 15 minutes; if it is stale, first obtain fresh discovery (an explicitly confirmed PoE restart can prompt it), then arm and perform the provisioning restart.

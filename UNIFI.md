@@ -27,6 +27,8 @@ On the dashboard, find the discovered phone and click **Connect UniFi / select p
 2. Select the switch by name and choose **Load PoE ports**.
 3. Select the phone's physical numbered PoE port. Check the confirmation that it connects directly to this phone, then click **Save port assignment**.
 
+**Home-page assignment (v0.3.3+):** each phone shows `Assigned Port: Switch Name Port N`, or `Not assigned`. Names are saved when you load the switch list, save a port, or review a restart. For assignments made before this update, click **Load switch name** once; the port selection is preserved. The home page uses saved metadata and does not contact UniFi, so this line describes the assignment, not current port health.
+
 The displayed names and UUIDs come from the API. No UUID needs to be typed or copied. Saving does not cycle power or arm provisioning. The mapping is stored in the existing SQLite database and survives container recreation/updates as long as the same data volume is retained. Nothing is written back into your Compose file.
 
 The save action rechecks that UniFi sees the phone's exact MAC/IP on the chosen switch and that the port is online and supplying PoE. A duplicate assignment of the same port to another phone is blocked. Changing the assignment invalidates an earlier restart preview. Mappings belong to the configured UDM origin and are not reused if you point the app at a different controller address.

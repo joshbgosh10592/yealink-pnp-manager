@@ -129,7 +129,9 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             health = c.execute('SELECT * FROM health WHERE id=1').fetchone()
             c.execute("UPDATE poe_actions SET state='expired' WHERE state='preview' AND expires<=?", (time.time(),))
             poe_history = c.execute('SELECT mac,label,device,port,mode,state,created FROM poe_actions ORDER BY created DESC LIMIT 50').fetchall()
+        assigned_ports = poe.assigned_ports()
         for d in devices:
+            d['assigned_port'] = assigned_ports.get(d['mac'])
             try:
                 link = m.link_state(d['mac'])
                 d['preview'] = sign(d['mac'], link)
