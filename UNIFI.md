@@ -13,7 +13,7 @@ Under the **phone-manager web service's environment**, set:
       UNIFI_CA_PEM: ""
 ```
 
-Replace the example hostname with the UDM's local HTTPS hostname/address, without `/network` or other paths. The address must be reachable from the management container and match the UDM's certificate. An API key alone does not identify which console address to connect to.
+Replace the example hostname with the UDM's local HTTPS hostname/address, without `/network` or other paths. The address must be reachable from the management container. With certificate verification enabled, it must match the UDM's certificate. An API key alone does not identify which console address to connect to.
 
 Create the key in the local **UniFi Network → Integrations** page (some interfaces place it under **Settings → Control Plane → Integrations**). Use a local Network Integration key that permits reading sites, devices and clients, and executing a port action. Do not use a cloud-only Site Manager key. Quote the key; write any literal `$` as `$$` in Compose.
 
@@ -63,6 +63,19 @@ The selection page and optional inventory helper now distinguish these failures 
 
 The earlier message “UniFi inventory unavailable” does not identify the cause. Upgrade before using the new diagnostics; do not infer a bad key or certificate solely from that older message. The new GUI shows a **Retry connection** link after a failed lookup.
 
+### Using a local UDM without managing certificates (v0.3.2+)
+
+To explicitly skip the UDM's certificate checks, add this to the web-service environment:
+
+```yaml
+      UNIFI_VERIFY_TLS: "false"
+      UNIFI_CA_PEM: ""
+```
+
+Keep `UNIFI_ORIGIN` as `https://` followed by the UDM address. No internal CA or certificate installation is required. The connection still uses HTTPS encryption, but the app no longer verifies the server's certificate chain, hostname or expiration. Use this only where you accept that a network impersonator could intercept the API key, such as a trusted LAN/VPN. This does not change Caddy or browser HTTPS settings.
+
+Publish/deploy a v0.3.2-or-later image, then update the stack with the new environment value. Older images ignore the new setting. It applies to both GUI discovery/PoE requests and the optional inventory helper. The GUI displays whether verification is enabled. The default remains `"true"`; values other than exactly `"true"` or `"false"` are rejected. CA settings are ignored when verification is disabled.
+
 ### Certificate trust in Compose
 
 Leave `UNIFI_CA_PEM: ""` when the UDM endpoint has a valid publicly trusted certificate. Trust for the Phone Manager website does not establish trust for the separate UDM connection.
@@ -78,7 +91,7 @@ For a private CA, paste its verified PEM certificate directly into Compose:
 
 Use the complete certificate including BEGIN/END lines, not a fingerprint or private key. Obtain it from the administrator who manages the UDM certificate, or export the issuing certificate from a verified browser certificate chain using PEM/Base-64 format. For a genuinely self-signed UDM certificate, that verified self-signed certificate is the trust anchor. Check its identity through a trusted administrative channel before use.
 
-Trusting a certificate does not repair a hostname mismatch or expiration. In particular, connecting by a private IP can fail even after adding a CA if that IP is not covered by the certificate. HTTPS verification stays enabled. Redeploy after changes to the origin/key/CA.
+Trusting a certificate does not repair a hostname mismatch or expiration. In particular, connecting by a private IP can fail even after adding a CA if that IP is not covered by the certificate. Verification is enabled by default; the explicit opt-out above is available for trusted local deployments. Redeploy after changes to the origin/key/CA/verification setting.
 
 ## Optional Compose mapping overrides
 

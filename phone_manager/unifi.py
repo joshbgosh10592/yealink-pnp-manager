@@ -21,6 +21,18 @@ class NoRedirect(HTTPRedirectHandler):
         raise SafeError('UniFi redirects are not allowed.')
 
 
+def tls_verification(config):
+    value = os.environ.get('UNIFI_VERIFY_TLS')
+    if value is not None:
+        if value not in ('true', 'false'):
+            raise SafeError('UNIFI_VERIFY_TLS must be exactly true or false.')
+        return value == 'true'
+    value = config.get('verify_tls', True)
+    if type(value) is not bool:
+        raise SafeError('UniFi verify_tls must be a boolean.')
+    return value
+
+
 class UniFiAPI:
     def __init__(self, config):
         self.base = config['origin'].rstrip('/') + '/proxy/network/integration/v1'
@@ -32,10 +44,17 @@ class UniFiAPI:
         if not key or len(key) > 4096 or any(c.isspace() for c in key):
             raise SafeError('UniFi API key is empty or malformed. Set UNIFI_API_KEY and redeploy.')
         self.key = key
+        verify = tls_verification(config)
         try:
-            context = ssl.create_default_context(cafile=config.get('ca_file'))
-            if config.get('ca_pem'):
-                context.load_verify_locations(cadata=config['ca_pem'])
+            if verify:
+                context = ssl.create_default_context(cafile=config.get('ca_file'))
+                if config.get('ca_pem'):
+                    context.load_verify_locations(cadata=config['ca_pem'])
+            else:
+                # Explicit per-connection opt-out; never alter global TLS defaults.
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
         except (OSError, ValueError):
             raise SafeError('UniFi CA certificate could not be loaded. Check the complete PEM certificate in UNIFI_CA_PEM.') from None
         self.deadline = time.monotonic() + 18
@@ -137,6 +156,7 @@ def read_config():
         p = urlsplit(c['origin'])
         if p.scheme != 'https' or not p.hostname or p.username or p.password or p.path not in ('', '/') or p.query or p.fragment:
             raise ValueError()
+        c['verify_tls'] = tls_verification(c)
         c['site_id'] = str(UUID(c['site_id'])) if c.get('site_id') else ''
         if c['phones'] and not c['site_id']:
             raise ValueError()
@@ -227,7 +247,8 @@ class PoE:
         effective = self.settings(mac)
         return {'sites':sites, 'switches':switches, 'ports':ports, 'site':site, 'device':device,
                 'revision':self.revision(config), 'locked':mac in config['phones'],
-                'current':effective['phones'].get(mac), 'current_site':effective.get('site_id', '')}
+                'current':effective['phones'].get(mac), 'current_site':effective.get('site_id', ''),
+                'verify_tls':tls_verification(config)}
 
     def save_mapping(self, mac, site, device, port, revision):
         config = self.settings()
@@ -328,7 +349,9 @@ class PoE:
                       (aid, mac, ip, config['site_id'], target['device_id'], target['port'], label,
                        self.revision(config), self.mode(), now, now + 120, None, 'preview'))
             self.m.event(c, 'admin', 'poe_preview', mac, aid)
-            return dict(c.execute('SELECT * FROM poe_actions WHERE id=?', (aid,)).fetchone())
+            result = dict(c.execute('SELECT * FROM poe_actions WHERE id=?', (aid,)).fetchone())
+            result['verify_tls'] = tls_verification(config)
+            return result
 
     def finish(self, row, state):
         with self.m.connect() as c:

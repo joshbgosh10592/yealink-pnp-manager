@@ -22,6 +22,7 @@ Use [compose.yaml](compose.yaml) with a v0.3.0-or-later image. Paste it into Por
 | `UNIFI_SITE_ID` | Optional site UUID for manual JSON overrides; omit for GUI selection |
 | `UNIFI_PHONES_JSON` | Optional manual overrides; omit or use `{}` to select ports in the GUI |
 | `UNIFI_ALLOW_POWER_CYCLE` | `true` permits separately confirmed PoE actions when `DRY_RUN=false` |
+| `UNIFI_VERIFY_TLS` | `true` by default; explicitly set `false` to skip UDM certificate checks while retaining HTTPS (v0.3.2+) |
 | `UNIFI_CA_PEM` | Optional trusted CA certificate text for the UDM, entered as a multiline YAML value |
 | `networks.management.name` | Existing Caddy bridge name |
 | `networks.voice.name` | Existing voice macvlan name |
@@ -54,7 +55,7 @@ UNIFI_CA_PEM: |
   -----END CERTIFICATE-----
 ```
 
-Use a trusted certificate whose name matches `UNIFI_ORIGIN`. Certificate verification is always enabled. No certificate file is required with `UNIFI_CA_PEM`.
+Use a trusted certificate whose name matches `UNIFI_ORIGIN`. Certificate verification is enabled by default. For a trusted LAN/VPN deployment without certificate management, set `UNIFI_VERIFY_TLS: "false"` and leave `UNIFI_CA_PEM` blank. HTTPS encryption remains, but server identity is not verified; this setting affects only the UniFi connection. No certificate file is required with `UNIFI_CA_PEM`.
 
 If you need to look up UUIDs, open a Portainer console for the web container and run `python -m phone_manager.unifi_inventory` to list sites; then `python -m phone_manager.unifi_inventory --site YOUR-SITE-UUID` for switches and PoE ports. The helper uses the Compose origin, key and CA without printing the key. These are optional read-only lookups, not setup scripts.
 

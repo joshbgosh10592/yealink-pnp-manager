@@ -31,6 +31,7 @@ services:
       UNIFI_ALLOW_POWER_CYCLE: "false"
       # Optional PEM CA certificate, as a YAML | multiline string.
       UNIFI_CA_PEM: ""
+      UNIFI_VERIFY_TLS: "true"  # Set false to skip UDM certificate checks (v0.3.2+).
     volumes:
       - phone-data:/data
       - *phone-config

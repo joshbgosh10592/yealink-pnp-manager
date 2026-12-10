@@ -2,6 +2,7 @@
 {% block content %}
 <h2>Confirm PoE restart</h2>
 <section><p><strong>{{ 'SIMULATION — no power change' if preview.mode == 'dry_run' else 'LIVE — this interrupts phone power and active calls' }}</strong></p>
+<p>UniFi certificate verification: {{ "enabled" if preview.verify_tls else "disabled — HTTPS encryption remains on" }}.</p>
 <p>Phone: <code>{{ preview.mac }}</code> at {{ preview.ip }}</p>
 <p>Switch: <strong>{{ preview.label }}</strong> · Port <strong>{{ preview.port }}</strong><br><code>{{ preview.device }}</code></p>
 <p>This port comes from your administrator-approved mapping. UniFi confirms the phone's switch but cannot verify its exact port through this API. Check the physical port assignment, including any connected equipment. A computer connected through the phone may also lose network access.</p>

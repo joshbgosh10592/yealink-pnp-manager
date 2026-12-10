@@ -8,6 +8,7 @@
 <p>Connection settings come from the web service's Compose environment. Apply changes with Update the stack, then retry. Do not paste API keys into this page.</p>
 <a href="/unifi/{{ mac }}/setup">Retry connection</a>
 {% else %}
+<p>UniFi certificate verification: <strong>{{ "enabled" if selection.verify_tls else "disabled — HTTPS encryption remains on" }}</strong>.</p>
 {% if selection.current %}<p>Saved assignment: site <code>{{ selection.current_site }}</code>, switch <code>{{ selection.current.device_id }}</code>, port <strong>{{ selection.current.port }}</strong>.</p>{% endif %}
 {% if selection.locked %}<p class="notice">This phone's mapping is managed in Compose. Remove its entry from UNIFI_PHONES_JSON and redeploy to manage it here. Other phones can keep their Compose mappings.</p>{% endif %}
 <section><h3>1. Site</h3>
