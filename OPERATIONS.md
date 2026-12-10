@@ -106,4 +106,4 @@ To stop new responses, stop the listener; packets already sent cannot be withdra
 
 Longer windows allow more time for the next phone discovery; they never enable repeated provisioning. One attempt consumes the authorization, even if delivery fails. Cancel an unused authorization in Provisioning history. A restart interrupts pending attempts. The existing provisioning URL remains available independently of authorization.
 
-UniFi PoE power cycling is planned but is not implemented. These UI/window changes require a new image release; updating the source checkout alone does not update a running Portainer stack.
+Optional, explicitly confirmed UniFi PoE power cycling is documented in [UNIFI.md](UNIFI.md). These UI/window changes require a new image release; updating the source checkout alone does not update a running Portainer stack.

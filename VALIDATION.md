@@ -2,7 +2,7 @@
 
 ## Application and installation tests
 
-**45 tests passed** locally on Python 3.12.14 with the shipped dependency pins. This includes the original application safety/authentication tests plus new installation tests for generated passive manifests, separate networks, credential compatibility and permissions, approved paths/URLs, Caddy append/idempotency, Caddy rollback on failed validation, and failed-update database snapshots. Installer-summary tests verify URL normalization, complete non-secret output and read-only inspection of legacy settings. Password-prompt tests cover retries, length boundaries, cancellation and no password echo. Runtime tests also verify that local address/URL settings are required and are used in generated SIP packets.
+**58 tests passed** locally on Python 3.12.14 with the shipped dependency pins. This includes the original application safety/authentication tests plus new installation tests for generated passive manifests, separate networks, credential compatibility and permissions, approved paths/URLs, Caddy append/idempotency, Caddy rollback on failed validation, and failed-update database snapshots. Installer-summary tests verify URL normalization, complete non-secret output and read-only inspection of legacy settings. Password-prompt tests cover retries, length boundaries, cancellation and no password echo. Runtime tests also verify that local address/URL settings are required and are used in generated SIP packets.
 
 Tests substitute Docker/Caddy calls; they do not contact real phones or modify the live Pi. The Caddy rollback test verifies restoration of an isolated fixture file, not the production Caddy instance.
 
@@ -47,3 +47,7 @@ python3 -m venv .venv
 ```
 
 After publishing, verify the first image build, run setup in passive mode, confirm no SIP replies or config writes, then explicitly authorize only the intended test device. Preserve a private backup of existing Caddy/configuration before the first live operation.
+
+## UniFi controls
+
+Optional confirmed PoE power cycling is checked against the official Network 11.1.61 schema. The 13 new tests use simulated transport and cover one-use/concurrent confirmation, CSRF, TLS/redirect policy, dry-run gates, mismatched topology, expiry, settings changes, cooldown, durable claims, indeterminate failures and inventory pagination. Live UDM-Pro behavior remains unverified. See UNIFI.md for setup and exact-port mapping limitations.

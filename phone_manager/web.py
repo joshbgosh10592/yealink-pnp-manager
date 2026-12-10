@@ -11,9 +11,10 @@ from flask import Flask, abort, flash, g, redirect, render_template, request, se
 from werkzeug.security import check_password_hash
 from werkzeug.exceptions import HTTPException
 from .core import ARM_WINDOWS, SafeError, from_env
+from .unifi import PoE
 
 
-def create_app(manager=None, credentials=None, origin=None):
+def create_app(manager=None, credentials=None, origin=None, poe=None):
     m = manager or from_env()
     credentials = credentials or json.loads(Path(os.environ.get('AUTH_FILE', '/secrets/auth.json')).read_text())
     origin = origin or os.environ['PUBLIC_ORIGIN']
@@ -22,6 +23,7 @@ def create_app(manager=None, credentials=None, origin=None):
         raise ValueError('PUBLIC_ORIGIN must be an HTTPS origin with no trailing slash')
     if len(credentials['session_key']) < 64 or not credentials['password_hash'].startswith('pbkdf2:sha256:'):
         raise ValueError('Use the credential setup utility')
+    poe = poe or PoE(m)
     app = Flask(__name__)
     app.config.update(SECRET_KEY=credentials['session_key'], SESSION_COOKIE_SECURE=True,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
@@ -62,7 +64,7 @@ def create_app(manager=None, credentials=None, origin=None):
     def headers(response):
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
                                  'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
-                                 'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
+                                 'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
         return response
 
     @app.errorhandler(Exception)
@@ -124,6 +126,8 @@ def create_app(manager=None, credentials=None, origin=None):
             attempts = c.execute('SELECT id,mac,ip,profile,state,created,expires,mode FROM attempts ORDER BY created DESC LIMIT 200').fetchall()
             events = c.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 200').fetchall()
             health = c.execute('SELECT * FROM health WHERE id=1').fetchone()
+            c.execute("UPDATE poe_actions SET state='expired' WHERE state='preview' AND expires<=?", (time.time(),))
+            poe_history = c.execute('SELECT mac,label,device,port,mode,state,created FROM poe_actions ORDER BY created DESC LIMIT 50').fetchall()
         for d in devices:
             try:
                 link = m.link_state(d['mac'])
@@ -139,7 +143,7 @@ def create_app(manager=None, credentials=None, origin=None):
             except SafeError:
                 profiles.append((name, False))
         return render_template('index.html', devices=devices, attempts=attempts, events=events,
-                               profiles=profiles, dry=m.dry_run, writes=m.writes, arm_windows=ARM_WINDOWS,
+                               profiles=profiles, dry=m.dry_run, writes=m.writes, arm_windows=ARM_WINDOWS, poe_history=poe_history,
                                healthy=health and time.time() - health['beat'] < 10,
                                listener_mode=health['mode'] if health else 'unknown')
 
@@ -166,6 +170,25 @@ def create_app(manager=None, credentials=None, origin=None):
             flash({'assign': 'Assignment saved. Next, review the configuration link in step 2.',
                    'apply': 'Link change simulated; no files changed.' if m.dry_run or not m.writes else 'Configuration link applied. You can now authorize provisioning in step 3.',
                    'arm': 'One-shot authorization recorded. Waiting for this device to send discovery.'}[action])
+        except SafeError as e:
+            flash(str(e))
+        return redirect('/')
+
+    @app.post('/unifi/<mac>/preview')
+    def poe_preview(mac):
+        try:
+            preview = poe.preview(mac)
+            return render_template('poe.html', preview=preview)
+        except SafeError as e:
+            flash(str(e))
+            return redirect('/')
+
+    @app.post('/unifi/confirm')
+    def poe_confirm():
+        try:
+            if request.form.get('confirm') != 'yes':
+                raise SafeError('Explicit confirmation is required.')
+            flash(poe.execute(request.form.get('preview', '')))
         except SafeError as e:
             flash(str(e))
         return redirect('/')

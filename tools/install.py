@@ -123,7 +123,7 @@ def compose(site, pinned):
                 'bind': {'create_host_path': False}}
     shared = [mount(storage + '/data', '/data'), mount(storage + '/settings', '/settings', True),
               mount(site['config_root'], '/config', True)]
-    web = dict(common, environment=dict(env, ALLOW_SYMLINK_WRITES='false', PUBLIC_ORIGIN=site['origin']),
+    web = dict(common, environment=dict(env, ALLOW_SYMLINK_WRITES='false', UNIFI_ALLOW_POWER_CYCLE='false', PUBLIC_ORIGIN=site['origin']),
                volumes=shared + [mount(storage + '/secrets', '/secrets', True)],
                networks={'management': {'aliases': ['yealink-pnp-manager-web']}},
                healthcheck={'test': ['CMD', 'python', '-c',
@@ -489,6 +489,8 @@ def update(args):
         for service in manifest['services'].values():
             service['image'] = pinned
             service['environment']['DRY_RUN'] = 'true'
+            if 'UNIFI_ALLOW_POWER_CYCLE' in service['environment']:
+                service['environment']['UNIFI_ALLOW_POWER_CYCLE'] = 'false'
             if 'ALLOW_SYMLINK_WRITES' in service['environment']:
                 service['environment']['ALLOW_SYMLINK_WRITES'] = 'false'
             for mount in service['volumes']:

@@ -40,3 +40,7 @@ The updater pulls the release, pins its image digest, backs up the stopped datab
 Site addresses and credentials are supplied locally. Public tests use documentation IP ranges and a synthetic device. Actual `.cfg` files, credentials, database, Caddy backups and generated deployment settings belong outside this repository.
 
 See [publishing](PUBLISH.md), [installation details and recovery](OPERATIONS.md), and [test results and limitations](VALIDATION.md).
+
+## Optional UniFi PoE restart
+
+[UniFi setup and Portainer instructions](UNIFI.md) cover API-key storage, certificate trust, approved phone-to-port mappings, simulation and explicit one-shot power cycling. Disabled by default; there are no automatic reboots.
