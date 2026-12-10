@@ -26,7 +26,7 @@ Keep the same data volume/bind mount and stack name to preserve inventory. Save 
 - Password login, exact Origin checks, CSRF protection and secure session cookies.
 - Explicit profile assignment and guarded MAC-symlink changes; no config contents displayed.
 - One-shot provisioning windows up to one hour. Unarmed devices receive no replies.
-- Optional [UniFi PoE controls](UNIFI.md): preview, confirmation, simulation and audit history.
+- Optional [UniFi PoE controls](UNIFI.md): GUI site/switch discovery and port selection, connection diagnostics, confirmation, simulation and audit history (v0.3.1+).
 - ARM64 Raspberry Pi and amd64 container images; minimal Python dependencies.
 
 Defaults are passive, configuration files are read-only, and PoE writes are disabled. A SIP acknowledgment is not proof that the phone applied configuration; a UniFi acknowledgment is not proof that the phone restarted.

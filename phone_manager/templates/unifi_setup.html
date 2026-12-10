@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block content %}
+<h2>Select this phone's UniFi port</h2>
+<p>Phone <code>{{ mac }}</code> · <a href="/">Back to devices</a></p>
+<p>Site and switch lists come from your UDM. Browsing or saving here never cycles power.</p>
+{% if error %}
+<p class="notice" role="alert">{{ error }}</p>
+<p>Connection settings come from the web service's Compose environment. Apply changes with Update the stack, then retry. Do not paste API keys into this page.</p>
+<a href="/unifi/{{ mac }}/setup">Retry connection</a>
+{% else %}
+{% if selection.current %}<p>Saved assignment: site <code>{{ selection.current_site }}</code>, switch <code>{{ selection.current.device_id }}</code>, port <strong>{{ selection.current.port }}</strong>.</p>{% endif %}
+{% if selection.locked %}<p class="notice">This phone's mapping is managed in Compose. Remove its entry from UNIFI_PHONES_JSON and redeploy to manage it here. Other phones can keep their Compose mappings.</p>{% endif %}
+<section><h3>1. Site</h3>
+{% if selection.sites %}<form method="get"><label>Site <select name="site" required>{% for s in selection.sites %}<option value="{{ s.id }}" {{ 'selected' if selection.site == s.id else '' }}>{{ s.name }} · {{ s.id }}</option>{% endfor %}</select></label><button>Load switches</button></form>
+{% else %}<p>No sites were returned. Check the local API key's site access.</p>{% endif %}</section>
+{% if selection.site %}<section><h3>2. Switch</h3>
+{% if selection.switches %}<form method="get"><input type="hidden" name="site" value="{{ selection.site }}"><label>Switch <select name="device" required><option value="" disabled {{ 'selected' if not selection.device else '' }}>Select a switch</option>{% for d in selection.switches %}<option value="{{ d.id }}" {{ 'selected' if selection.device == d.id else '' }}>{{ d.name }} · {{ d.id }}</option>{% endfor %}</select></label><button>Load PoE ports</button></form>
+{% else %}<p>No switches were returned for this site.</p>{% endif %}</section>{% endif %}
+{% if selection.device %}<section><h3>3. Phone's direct PoE port</h3>
+<p>The API cannot identify the exact phone port. Verify the physical connection before selecting. The phone must be connected to this switch, and the port must be supplying PoE when you save.</p>
+{% if selection.ports %}<form method="post"><input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="site" value="{{ selection.site }}"><input type="hidden" name="device" value="{{ selection.device }}"><input type="hidden" name="revision" value="{{ selection.revision }}">
+<label>Port <select name="port" required><option value="" selected disabled>Select the phone's port</option>{% for p in selection.ports %}<option value="{{ p.idx }}" {{ 'disabled' if not p.powered or p.state != 'UP' else '' }}>Port {{ p.idx }} · {{ 'supplying PoE' if p.powered else 'not supplying PoE' }} · {{ p.state }}</option>{% endfor %}</select></label>
+<label><input type="checkbox" name="confirm" value="yes" required> I verified this port connects directly to this phone.</label><button {{ 'disabled' if selection.locked else '' }}>Save port assignment</button></form>
+{% else %}<p>This switch returned no PoE-capable ports.</p>{% endif %}</section>{% endif %}
+{% endif %}
+{% endblock %}

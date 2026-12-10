@@ -27,8 +27,7 @@ services:
       # Optional UniFi: leave the origin blank to disable.
       UNIFI_ORIGIN: ""
       UNIFI_API_KEY: ""
-      UNIFI_SITE_ID: ""
-      UNIFI_PHONES_JSON: '{}'
+      # Select sites, switches and phone ports in the GUI after deployment.
       UNIFI_ALLOW_POWER_CYCLE: "false"
       # Optional PEM CA certificate, as a YAML | multiline string.
       UNIFI_CA_PEM: ""

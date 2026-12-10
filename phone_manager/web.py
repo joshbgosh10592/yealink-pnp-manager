@@ -175,6 +175,21 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             flash(str(e))
         return redirect('/')
 
+    @app.route('/unifi/<mac>/setup', methods=['GET', 'POST'])
+    def poe_setup(mac):
+        try:
+            if request.method == 'POST':
+                if request.form.get('confirm') != 'yes':
+                    raise SafeError('Confirm the direct phone port before saving.')
+                poe.save_mapping(mac, request.form.get('site', ''), request.form.get('device', ''),
+                                 request.form.get('port', ''), request.form.get('revision', ''))
+                flash('UniFi port assignment saved. No power-cycle command was sent. You can now review a PoE restart.')
+                return redirect('/')
+            selection = poe.selection(mac, request.args.get('site', ''), request.args.get('device', ''))
+            return render_template('unifi_setup.html', mac=mac, selection=selection, error=None)
+        except SafeError as e:
+            return render_template('unifi_setup.html', mac=mac, selection=None, error=str(e)), 400
+
     @app.post('/unifi/<mac>/preview')
     def poe_preview(mac):
         try:

@@ -5,6 +5,10 @@ import os
 from pathlib import Path
 import secrets
 import ssl
+import socket
+import errno
+import sqlite3
+from urllib.error import HTTPError, URLError
 import time
 from urllib.parse import urlsplit, urlencode
 from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler, ProxyHandler
@@ -20,14 +24,21 @@ class NoRedirect(HTTPRedirectHandler):
 class UniFiAPI:
     def __init__(self, config):
         self.base = config['origin'].rstrip('/') + '/proxy/network/integration/v1'
-        key = (os.environ['UNIFI_API_KEY'] if 'UNIFI_API_KEY' in os.environ else
-               Path(config.get('api_key_file', '/secrets/unifi-api-key')).read_text()).strip()
+        try:
+            key = (os.environ['UNIFI_API_KEY'] if 'UNIFI_API_KEY' in os.environ else
+                   Path(config.get('api_key_file', '/secrets/unifi-api-key')).read_text()).strip()
+        except OSError:
+            raise SafeError('UniFi API key is unavailable. Set UNIFI_API_KEY in the web service.') from None
         if not key or len(key) > 4096 or any(c.isspace() for c in key):
-            raise SafeError('UniFi API key file is invalid.')
+            raise SafeError('UniFi API key is empty or malformed. Set UNIFI_API_KEY and redeploy.')
         self.key = key
-        context = ssl.create_default_context(cafile=config.get('ca_file'))
-        if config.get('ca_pem'):
-            context.load_verify_locations(cadata=config['ca_pem'])
+        try:
+            context = ssl.create_default_context(cafile=config.get('ca_file'))
+            if config.get('ca_pem'):
+                context.load_verify_locations(cadata=config['ca_pem'])
+        except (OSError, ValueError):
+            raise SafeError('UniFi CA certificate could not be loaded. Check the complete PEM certificate in UNIFI_CA_PEM.') from None
+        self.deadline = time.monotonic() + 18
         self.opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirect())
 
     def request(self, path, body=None):
@@ -36,7 +47,10 @@ class UniFiAPI:
                           headers={'X-API-Key': self.key, 'Accept': 'application/json',
                                    'Content-Type': 'application/json'},
                           method='GET' if body is None else 'POST')
-            with self.opener.open(req, timeout=5) as response:
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError()
+            with self.opener.open(req, timeout=min(5, remaining)) as response:
                 if not 200 <= response.status < 300:
                     raise ValueError()
                 if body is not None:
@@ -45,8 +59,64 @@ class UniFiAPI:
                 if len(raw) > 1024 * 1024:
                     raise ValueError()
                 return json.loads(raw)
-        except Exception:
-            raise SafeError('UniFi request failed. Check connectivity, certificate trust and API permissions.') from None
+        except SafeError:
+            raise
+        except HTTPError as e:
+            message = {
+                401: 'UniFi rejected the API key (HTTP 401). Use a local Network Integration key and redeploy after changing it.',
+                403: 'UniFi denied API access (HTTP 403). Check key permissions and console access restrictions.',
+                404: 'UniFi API endpoint was not found (HTTP 404). Use the local UDM HTTPS origin without /network or /proxy paths.',
+                429: 'UniFi rate limit reached (HTTP 429). Wait before trying again.',
+            }.get(e.code, 'UniFi returned an HTTP error. Check the console API availability.')
+            e.close()
+            raise SafeError(message) from None
+        except (URLError, OSError) as e:
+            reason = e.reason if isinstance(e, URLError) else e
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                code = getattr(reason, 'verify_code', None)
+                if code in (62, 64):
+                    message = 'UniFi certificate name does not match UNIFI_ORIGIN. Use a hostname/IP covered by the certificate.'
+                elif code in (9, 10):
+                    message = 'UniFi certificate is expired or not yet valid. Check the certificate and system clocks.'
+                else:
+                    message = 'UniFi certificate verification failed. Supply its verified issuing CA in UNIFI_CA_PEM and use a matching hostname.'
+            elif isinstance(reason, ssl.SSLError):
+                message = 'UniFi TLS handshake failed. Check the console HTTPS configuration.'
+            elif isinstance(reason, socket.gaierror):
+                message = 'UniFi hostname could not be resolved. Check UNIFI_ORIGIN and container DNS.'
+            elif isinstance(reason, (TimeoutError, socket.timeout)):
+                message = 'UniFi connection or discovery timed out. Check routing, firewall rules and console availability from the management network.'
+            elif getattr(reason, 'errno', None) == errno.ECONNREFUSED:
+                message = 'UniFi HTTPS connection was refused. Check the address, port and console HTTPS service.'
+            else:
+                message = 'UniFi connection failed. Check routing and firewall access from the management container.'
+            raise SafeError(message) from None
+        except (ValueError, TypeError, KeyError):
+            raise SafeError('UniFi returned an invalid or oversized API response. Check the local Network API endpoint.') from None
+
+
+def identifier(value):
+    try:
+        return str(UUID(value))
+    except (ValueError, TypeError, AttributeError):
+        raise SafeError('Invalid UniFi selection. Reload the selection page.') from None
+
+
+def paginated(api, path):
+    result, offset = [], 0
+    for _ in range(100):
+        page = api.request(path + '?limit=200&offset=' + str(offset))
+        try:
+            data, total = page['data'], page['totalCount']
+            if not isinstance(data, list) or type(total) is not int or total < 0 or not data and offset < total:
+                raise ValueError()
+            result.extend(data)
+            offset += len(data)
+            if offset >= total:
+                return result
+        except (ValueError, TypeError, KeyError):
+            raise SafeError('UniFi returned an incomplete inventory response.') from None
+    raise SafeError('UniFi inventory exceeds the supported size; no partial selection is offered.')
 
 
 def read_config():
@@ -67,7 +137,9 @@ def read_config():
         p = urlsplit(c['origin'])
         if p.scheme != 'https' or not p.hostname or p.username or p.password or p.path not in ('', '/') or p.query or p.fragment:
             raise ValueError()
-        c['site_id'] = str(UUID(c['site_id']))
+        c['site_id'] = str(UUID(c['site_id'])) if c.get('site_id') else ''
+        if c['phones'] and not c['site_id']:
+            raise ValueError()
         pairs = set()
         for mac, target in c['phones'].items():
             if not MAC.fullmatch(mac) or target.get('direct_phone_port') is not True:
@@ -96,11 +168,112 @@ class PoE:
                 created REAL NOT NULL, expires REAL NOT NULL, claimed REAL,
                 state TEXT NOT NULL)''')
 
-    def settings(self):
+            c.execute('''CREATE TABLE IF NOT EXISTS poe_mappings (
+                controller TEXT NOT NULL, mac TEXT NOT NULL, site TEXT NOT NULL,
+                device TEXT NOT NULL, port INTEGER NOT NULL, version TEXT NOT NULL,
+                PRIMARY KEY(controller,mac), UNIQUE(controller,site,device,port))''')
+
+    def settings(self, mac=None):
         config = self.config_loader()
         if config is None:
             raise SafeError('UniFi is not configured. See UNIFI.md.')
+        # Compose mappings remain authoritative; otherwise use the GUI selection
+        # scoped to the exact controller origin, never to a different UDM.
+        config = json.loads(json.dumps(config))
+        if mac and mac not in config['phones']:
+            with self.m.connect() as c:
+                row = c.execute('SELECT * FROM poe_mappings WHERE controller=? AND mac=?',
+                                (self.controller(config), mac)).fetchone()
+            if row:
+                config['site_id'] = row['site']
+                config['phones'][mac] = {'device_id':row['device'], 'port':row['port'], 'direct_phone_port':True}
+                config['mapping_version'] = row['version']
         return config
+
+    @staticmethod
+    def controller(config):
+        return config['origin'].rstrip('/').lower()
+
+    def selection(self, mac, site='', device=''):
+        try:
+            return self._selection(mac, site, device)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise SafeError('UniFi inventory response is incompatible. Check the local Network API version.') from None
+
+    def _selection(self, mac, site='', device=''):
+        config = self.settings()
+        with self.m.connect() as c:
+            if not c.execute('SELECT 1 FROM devices WHERE mac=?', (mac,)).fetchone():
+                raise SafeError('Unknown phone.')
+        api = self.api_factory(config)
+        sites = [{'id':identifier(x['id']), 'name':str(x.get('name', 'Site'))[:100]}
+                 for x in paginated(api, '/sites')]
+        site = identifier(site) if site else (sites[0]['id'] if len(sites) == 1 else '')
+        if site and site not in {x['id'] for x in sites}:
+            raise SafeError('The selected site is no longer available.')
+        switches, ports = [], []
+        if site:
+            switches = [{'id':identifier(x['id']), 'name':str(x.get('name', 'Switch'))[:100]}
+                        for x in paginated(api, '/sites/' + site + '/devices') if 'switching' in x.get('features', [])]
+        if device:
+            device = identifier(device)
+            if device not in {x['id'] for x in switches}:
+                raise SafeError('The selected switch is not available in this site.')
+            details = api.request('/sites/' + site + '/devices/' + device)
+            for port in details.get('interfaces', {}).get('ports', []):
+                if type(port.get('idx')) is int and port['idx'] > 0 and port.get('poe'):
+                    ports.append({'idx':port['idx'], 'state':port.get('state', 'UNKNOWN'),
+                                  'powered':port['poe'].get('enabled') is True and port['poe'].get('state') == 'UP'})
+        effective = self.settings(mac)
+        return {'sites':sites, 'switches':switches, 'ports':ports, 'site':site, 'device':device,
+                'revision':self.revision(config), 'locked':mac in config['phones'],
+                'current':effective['phones'].get(mac), 'current_site':effective.get('site_id', '')}
+
+    def save_mapping(self, mac, site, device, port, revision):
+        config = self.settings()
+        if self.revision(config) != revision:
+            raise SafeError('UniFi settings changed. Reload the selection page.')
+        if mac in config['phones']:
+            raise SafeError('This phone is mapped in Compose. Remove its JSON entry and redeploy before selecting it here.')
+        site, device = identifier(site), identifier(device)
+        try:
+            port = int(port)
+            if not 1 <= port <= 65535:
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise SafeError('Select a valid PoE port.') from None
+        for target in config['phones'].values():
+            if config['site_id'] == site and target['device_id'] == device and target['port'] == port:
+                raise SafeError('This port is already assigned to another phone in Compose.')
+        candidate = json.loads(json.dumps(config))
+        candidate['site_id'] = site
+        candidate['phones'][mac] = {'device_id':device, 'port':port, 'direct_phone_port':True}
+        self.inspect(candidate, mac)  # Read-only recheck, no power-cycle command.
+        # Serialize mapping changes against physical command validation/sending.
+        with self.mapping_lock(), self.m.connect() as c:
+            c.execute('BEGIN IMMEDIATE')
+            try:
+                c.execute('''INSERT INTO poe_mappings VALUES(?,?,?,?,?,?)
+                    ON CONFLICT(controller,mac) DO UPDATE SET site=excluded.site,
+                    device=excluded.device,port=excluded.port,version=excluded.version''',
+                    (self.controller(config), mac, site, device, port, secrets.token_hex(16)))
+            except sqlite3.IntegrityError:
+                raise SafeError('This port is already assigned to another phone.') from None
+            c.execute("UPDATE poe_actions SET state='superseded' WHERE mac=? AND state='preview'", (mac,))
+            self.m.event(c, 'admin', 'poe_mapping_saved', mac)
+
+    def mapping_lock(self):
+        import contextlib
+        import fcntl
+        @contextlib.contextmanager
+        def lock():
+            with open(self.m.data / 'poe-mapping.lock', 'a') as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise SafeError('Another UniFi action is in progress. Wait for it to finish before trying again.') from None
+                yield
+        return lock()
 
     def mode(self):
         return 'live' if not self.m.dry_run and os.environ.get('UNIFI_ALLOW_POWER_CYCLE') == 'true' else 'dry_run'
@@ -145,7 +318,7 @@ class PoE:
             raise SafeError('UniFi response or connection is incompatible; no command sent.') from None
 
     def preview(self, mac):
-        config = self.settings()
+        config = self.settings(mac)
         _, ip, label = self.inspect(config, mac)
         target, now, aid = config['phones'][mac], time.time(), secrets.token_hex(24)
         with self.m.connect() as c:
@@ -163,6 +336,10 @@ class PoE:
             self.m.event(c, 'admin', 'poe_' + state, row['mac'], row['id'])
 
     def execute(self, aid):
+        with self.mapping_lock():
+            return self._execute(aid)
+
+    def _execute(self, aid):
         # Commit the one-use claim before any network I/O. A crash leaves an
         # indeterminate claim, never an automatic retry of a physical action.
         with self.m.connect() as c:
@@ -179,7 +356,7 @@ class PoE:
             c.execute("UPDATE poe_actions SET state='claimed',claimed=? WHERE id=?", (now, aid))
             self.m.event(c, 'admin', 'poe_claimed', row['mac'], aid)
         try:
-            config = self.settings()
+            config = self.settings(row['mac'])
             if self.revision(config) != row['revision'] or self.mode() != row['mode']:
                 raise SafeError('Settings or mode changed. Review the port again.')
             api, ip, _ = self.inspect(config, row['mac'])

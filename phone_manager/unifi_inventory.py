@@ -51,6 +51,8 @@ def main():
         if args.ca_file:
             config['ca_file'] = args.ca_file
         print(json.dumps(inventory(UniFiAPI(config), args.site), indent=2))
+    except SafeError as e:
+        p.exit(1, str(e) + '\n')
     except Exception:
         p.exit(1, 'UniFi inventory unavailable. Check origin, TLS trust, API key, site and API permissions.\n')
 

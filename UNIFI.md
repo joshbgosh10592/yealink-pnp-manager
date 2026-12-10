@@ -1,158 +1,92 @@
-# UniFi setup in Portainer Compose
+# UniFi discovery and port selection in the GUI
 
-These instructions are for **v0.3.0 or later** and the local UniFi Network API on a UniFi OS console, including a UDM-Pro. All application settings go in your existing stack's **phone-manager → environment** block. No separate key/settings files are required.
+**Requires v0.3.1 or later.** Configure the local UDM address and API key in Compose, then select sites, switches and phone ports in the dashboard. No console commands, site UUID lookup or hand-written phone JSON is required.
 
-## What each parameter means
+## 1. Connect the UDM
 
-| Parameter | What to enter | Where to get it |
-| --- | --- | --- |
-| `UNIFI_ORIGIN` | The local HTTPS address of your UDM, such as `https://unifi.example.invalid` | The address you use to open the UDM directly on your LAN. Include only scheme and hostname/IP, plus port if nonstandard. Do not include `/network`, `/proxy`, or a cloud Site Manager URL. The hostname/IP must match its HTTPS certificate. |
-| `UNIFI_API_KEY` | Your local Network Integration API key | Open the UDM's **Network → Integrations** page and create an API key. Depending on the UI, Integrations may be under **Settings → Control Plane**. Use the local Network API integration, not a cloud-only Site Manager key. |
-| `UNIFI_SITE_ID` | The site's UUID, for example `00000000-0000-4000-8000-000000000001` | Run the read-only site lookup below; copy the `id` beside your site's name. This is not the site name or the older `default` identifier. |
-| `UNIFI_PHONES_JSON` | A JSON mapping of each phone MAC to its approved switch UUID and physical port | Run the switch lookup below to obtain the switch UUID. Find the actual phone port in UniFi and verify the connection. See the complete mapping example below. |
-| `UNIFI_ALLOW_POWER_CYCLE` | Start with `"false"` | This is your choice, not a value from UniFi. Change to `"true"` only when ready for separately confirmed live actions. `DRY_RUN` must also be `"false"`. |
-| `UNIFI_CA_PEM` | Usually `""`; otherwise the PEM text of the trusted certificate authority for your UDM | Leave blank if the UDM serves a valid publicly trusted certificate. For a private CA, obtain its CA certificate from whoever manages the UDM's certificate and paste the PEM text as shown below. |
-
-An empty `UNIFI_ORIGIN` disables UniFi. Supplying a key never automatically restarts anything. The listener service does not need any of these variables.
-
-## 1. Enter the UDM address and API key
-
-In **Portainer → Stacks → your existing stack → Editor**, edit:
+Under the **phone-manager web service's environment**, set:
 
 ```yaml
       UNIFI_ORIGIN: "https://unifi.example.invalid"
-      UNIFI_API_KEY: "PASTE-YOUR-LOCAL-NETWORK-API-KEY-HERE"
-      UNIFI_SITE_ID: ""
-      UNIFI_PHONES_JSON: '{}'
+      UNIFI_API_KEY: "YOUR-LOCAL-NETWORK-INTEGRATION-KEY"
       UNIFI_ALLOW_POWER_CYCLE: "false"
       UNIFI_CA_PEM: ""
 ```
 
-Replace the example origin with your actual UDM address. Keep `DRY_RUN: "true"` in the shared settings. At this stage it is fine to leave the site and mappings blank: the lookup helper works without them. The dashboard itself can still load, but its PoE preview will not work until setup is complete.
+Replace the example hostname with the UDM's local HTTPS hostname/address, without `/network` or other paths. The address must be reachable from the management container and match the UDM's certificate. An API key alone does not identify which console address to connect to.
 
-Create the key while signed into your **local UDM's Network application** as an administrator. Open **Integrations** (or search Settings for Integrations), select the API-key creation option, name it `Phone Manager`, and copy the generated key into `UNIFI_API_KEY`. The key needs access to read sites/devices/connected clients and execute a port action. Use your console's integration documentation for any permission options it offers; labels can differ between versions.
+Create the key in the local **UniFi Network → Integrations** page (some interfaces place it under **Settings → Control Plane → Integrations**). Use a local Network Integration key that permits reading sites, devices and clients, and executing a port action. Do not use a cloud-only Site Manager key. Quote the key; write any literal `$` as `$$` in Compose.
 
-Quote the key. If it contains a literal `$`, write `$$` in Compose so Docker passes a single dollar sign. Do not send your key in chat or commit your personalized stack to the public repository.
+Leave `DRY_RUN: "true"` initially. Omit `UNIFI_SITE_ID` and `UNIFI_PHONES_JSON`, or leave them as `""` and `'{}'`. Update the stack to apply these environment values.
 
-Select **Update the stack** to apply these environment values. You must update/redeploy after editing them; the running container does not read unsaved editor contents.
+## 2. Discover sites and switches
 
-## 2. Resolve certificate trust if necessary
+On the dashboard, find the discovered phone and click **Connect UniFi / select port**.
 
-`UNIFI_CA_PEM: ""` uses the container's normal trusted public certificate authorities. A trusted certificate on the **Phone Manager website** does not establish trust for the separate **UDM endpoint**.
+1. The app queries your UDM for available sites. If exactly one is returned, it loads that site's switches automatically. Otherwise, select the site by name and choose **Load switches**.
+2. Select the switch by name and choose **Load PoE ports**.
+3. Select the phone's physical numbered PoE port. Check the confirmation that it connects directly to this phone, then click **Save port assignment**.
 
-For a UDM certificate issued by a private CA, paste that CA's PEM certificate directly into Compose:
+The displayed names and UUIDs come from the API. No UUID needs to be typed or copied. Saving does not cycle power or arm provisioning. The mapping is stored in the existing SQLite database and survives container recreation/updates as long as the same data volume is retained. Nothing is written back into your Compose file.
+
+The save action rechecks that UniFi sees the phone's exact MAC/IP on the chosen switch and that the port is online and supplying PoE. A duplicate assignment of the same port to another phone is blocked. Changing the assignment invalidates an earlier restart preview. Mappings belong to the configured UDM origin and are not reused if you point the app at a different controller address.
+
+**You must still verify the physical port.** The documented Network 11.1.61 client response identifies the switch but not the exact port. This UI discovers available ports; it cannot prove which port has the phone or detect a cable move within the same switch. Check UniFi's client/port view and physical connection. Do not select an uplink or a port powering another switch/AP. A computer connected through the phone may briefly lose network access during a restart.
+
+## 3. Simulate, then enable live actions
+
+Return to the dashboard, choose **Review PoE restart**, verify the saved switch and port, and confirm **Simulate PoE restart**. The history should report `dry_run` without changing power.
+
+When ready, set `UNIFI_ALLOW_POWER_CYCLE: "true"` on the web service and the shared `DRY_RUN: "false"` for both services, then update the stack. Create a new preview and separately confirm **Power-cycle this PoE port**. This interrupts any active phone call. Merely enabling the feature or saving a mapping never restarts a device.
+
+For provisioning, assign/apply the profile and arm its one-shot window first, then confirm the PoE cycle. Symlink-write permission is independent; unarmed phones receive no SIP replies.
+
+## Connection diagnostics
+
+The selection page and optional inventory helper now distinguish these failures without displaying the API key, response bodies or raw exception details:
+
+| Message | What to check |
+| --- | --- |
+| API key empty/unavailable | Set `UNIFI_API_KEY` on the web service and update the stack. |
+| HTTP 401 | Wrong/revoked key, cloud-only key, or newly edited key not yet deployed. |
+| HTTP 403 | Key permissions or console API access restrictions. |
+| HTTP 404 | Wrong console address/API path or unsupported local Network API. Use only the HTTPS origin. |
+| HTTP 429 | Rate limit; wait before trying again. |
+| Certificate verification failed | The UDM's issuing CA is not trusted, or the certificate chain cannot be verified. Supply the verified issuing CA if private. |
+| Certificate name does not match | The hostname/IP in `UNIFI_ORIGIN` is absent from the certificate's names. Use a matching hostname or replace the UDM certificate. |
+| Certificate expired/not yet valid | Renew the certificate or correct system clocks. |
+| CA certificate could not be loaded | `UNIFI_CA_PEM` is malformed, incomplete or not PEM certificate text. |
+| Hostname could not be resolved | Container DNS and the hostname in `UNIFI_ORIGIN`. |
+| Connection refused | Correct address/port and UDM HTTPS service availability. |
+| Connection/discovery timed out | Routing/firewall access from the management bridge, console availability, or unusually large inventory. |
+| Invalid API response | Wrong endpoint, a login page/proxy response, or incompatible API output. |
+
+The earlier message “UniFi inventory unavailable” does not identify the cause. Upgrade before using the new diagnostics; do not infer a bad key or certificate solely from that older message. The new GUI shows a **Retry connection** link after a failed lookup.
+
+### Certificate trust in Compose
+
+Leave `UNIFI_CA_PEM: ""` when the UDM endpoint has a valid publicly trusted certificate. Trust for the Phone Manager website does not establish trust for the separate UDM connection.
+
+For a private CA, paste its verified PEM certificate directly into Compose:
 
 ```yaml
       UNIFI_CA_PEM: |
         -----BEGIN CERTIFICATE-----
-        PASTE-THE-CA-CERTIFICATE-BASE64-LINES-HERE
+        PASTE-THE-VERIFIED-CA-CERTIFICATE-BASE64-LINES-HERE
         -----END CERTIFICATE-----
 ```
 
-Use the full certificate text including its BEGIN/END lines, with all certificate lines indented beneath `|`. Do not paste a fingerprint, a private key, or the example placeholder text. If needed, multiple issuing CA certificates can be included one after another.
+Use the complete certificate including BEGIN/END lines, not a fingerprint or private key. Obtain it from the administrator who manages the UDM certificate, or export the issuing certificate from a verified browser certificate chain using PEM/Base-64 format. For a genuinely self-signed UDM certificate, that verified self-signed certificate is the trust anchor. Check its identity through a trusted administrative channel before use.
 
-Obtain the CA's public certificate from your certificate administrator or export the issuing certificate from a verified certificate chain in your browser's certificate viewer, choosing PEM/Base-64 encoding. For a genuinely self-signed UDM certificate, that verified self-signed certificate is the trust anchor. Check its identity/fingerprint through a trusted administrative channel before using it. If the certificate has no matching hostname/IP or is expired, adding it here will not fix that: use the correct hostname or replace the UDM certificate.
+Trusting a certificate does not repair a hostname mismatch or expiration. In particular, connecting by a private IP can fail even after adding a CA if that IP is not covered by the certificate. HTTPS verification stays enabled. Redeploy after changes to the origin/key/CA.
 
-The app does not have a “skip certificate verification” setting. Update the stack after changing the origin or CA text.
+## Optional Compose mapping overrides
 
-## 3. Find `UNIFI_SITE_ID`
+Existing `UNIFI_SITE_ID` and `UNIFI_PHONES_JSON` settings remain supported as advanced overrides. An explicit Compose mapping wins over a saved GUI mapping for that phone. The GUI explains that it is managed in Compose and disables saving changes until you remove that phone's JSON entry and redeploy. Other phone mappings can remain in Compose.
 
-In Portainer, open the **phone-manager web container** (not `phone-listener`), choose **Console**, select `/bin/sh`, and connect. Run:
+For a GUI-only installation, leave these variables absent or blank/empty. The site is stored with each phone's GUI selection, so phones can be assigned across different accessible sites without a single global site UUID.
 
-```sh
-python -m phone_manager.unifi_inventory
-```
-
-It reads the origin, key and optional CA directly from the environment you just deployed. Example output:
-
-```json
-[
-  {
-    "id": "00000000-0000-4000-8000-000000000001",
-    "name": "Main Site"
-  }
-]
-```
-
-Copy the `id` for the intended site into `UNIFI_SITE_ID` in your stack editor. The UUID above is illustrative; use your actual output. The helper performs read-only queries and does not print your API key.
-
-If it reports **UniFi inventory unavailable**, check the origin/HTTPS trust, local API key, permissions and network reachability from the web container. No power-cycle command is sent by this helper. If Python reports that the module is missing, the container is running an older image; deploy v0.3.0 or later.
-
-## 4. Find the switch UUID and physical phone port
-
-In the same web-container console, run the following with the site UUID from step 3:
-
-```sh
-python -m phone_manager.unifi_inventory --site YOUR-SITE-UUID
-```
-
-Example output:
-
-```json
-[
-  {
-    "id": "00000000-0000-4000-8000-000000000002",
-    "name": "Office Switch",
-    "poe_ports": [1, 2, 3, 4, 5, 6, 7, 8]
-  }
-]
-```
-
-Choose the switch that directly powers the phone. Its `id` goes in **`device_id` inside the phone mapping**. It is a switch UUID, not a switch MAC, model number or IP address. `poe_ports` lists PoE-capable ports; it does **not** identify which port has your phone.
-
-In UniFi's client list, find the phone by its MAC and inspect its wired connection/switch port. Cross-check the switch's port view and physical cabling. Enter that physical numbered port as `port`. The phone must be directly attached to the approved PoE port; do not map an upstream switch/AP/uplink. A computer plugged through the phone may temporarily lose network access when the phone restarts.
-
-## 5. Populate `UNIFI_PHONES_JSON`
-
-For one phone, enter this under the web-service environment, replacing the sample MAC, switch UUID and port:
-
-```yaml
-      UNIFI_PHONES_JSON: >-
-        {"020000000001":{"device_id":"00000000-0000-4000-8000-000000000002","port":7,"direct_phone_port":true}}
-```
-
-- `020000000001`: the **phone's MAC**, lowercase, without colons or hyphens.
-- `device_id`: the **switch UUID** returned in step 4.
-- `port`: the physical switch port number, as a number without quotes.
-- `direct_phone_port`: JSON `true`, confirming you checked the direct connection.
-
-For several phones, add more entries separated by commas:
-
-```yaml
-      UNIFI_PHONES_JSON: >-
-        {
-          "020000000001":{"device_id":"00000000-0000-4000-8000-000000000002","port":7,"direct_phone_port":true},
-          "020000000003":{"device_id":"00000000-0000-4000-8000-000000000002","port":8,"direct_phone_port":true}
-        }
-```
-
-These are synthetic examples. Do not copy the sample MACs or UUIDs as real site values. Duplicate mappings to the same switch port are rejected.
-
-**Why enter a port manually?** Network 11.1.61's official wired-client response includes the switch (`uplinkDeviceId`) but no port index. The manager checks the connected phone's exact MAC, IP and switch, and verifies that the approved port is online and supplying PoE. It cannot confirm the exact phone port or detect a cable move to another port on the same switch. Update your mapping whenever cabling changes.
-
-## 6. Complete example and simulation
-
-Your web-service block should now look like this, using your actual values:
-
-```yaml
-      UNIFI_ORIGIN: "https://unifi.example.invalid"
-      UNIFI_API_KEY: "YOUR-ACTUAL-LOCAL-API-KEY"
-      UNIFI_SITE_ID: "00000000-0000-4000-8000-000000000001"
-      UNIFI_PHONES_JSON: >-
-        {"020000000001":{"device_id":"00000000-0000-4000-8000-000000000002","port":7,"direct_phone_port":true}}
-      UNIFI_ALLOW_POWER_CYCLE: "false"
-      UNIFI_CA_PEM: ""
-```
-
-Use the multiline CA value instead of `""` if step 2 requires it. **Update the stack** again to load the site and mappings.
-
-In Phone Manager, find the discovered phone and select **Review PoE restart**. Confirm the displayed switch/port and select **Simulate PoE restart**. This records a dry-run result without changing power.
-
-## 7. Enable live actions when ready
-
-Change `UNIFI_ALLOW_POWER_CYCLE` to `"true"` on the web service and the shared `DRY_RUN` to `"false"` for both services, then update the stack. This also permits the existing explicitly armed SIP workflow; unarmed devices still receive no SIP replies. Symlink-write permission is independent.
-
-Create a new preview. The live button says **Power-cycle this PoE port**. Each action still requires its own confirmation and interrupts any active phone call. For provisioning, assign/apply the profile and arm the phone's one-shot window first, then separately confirm its PoE cycle. Merely deploying or enabling the feature does not restart anything.
+The optional read-only console helper still works and now reports the same specific connection diagnostics, but it is no longer required for setup.
 
 ## Audit and limitations
 

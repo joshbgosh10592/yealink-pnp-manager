@@ -19,8 +19,8 @@ Use [compose.yaml](compose.yaml) with a v0.3.0-or-later image. Paste it into Por
 | `ALLOW_SYMLINK_WRITES` | Explicit enable for applying approved MAC links; also requires live mode and a writable config mount |
 | `UNIFI_ORIGIN` | Local UDM HTTPS origin; empty string disables integration |
 | `UNIFI_API_KEY` | Local Integration API key, entered directly here |
-| `UNIFI_SITE_ID` | UniFi site UUID |
-| `UNIFI_PHONES_JSON` | Approved MAC → switch UUID/port mappings, shown below |
+| `UNIFI_SITE_ID` | Optional site UUID for manual JSON overrides; omit for GUI selection |
+| `UNIFI_PHONES_JSON` | Optional manual overrides; omit or use `{}` to select ports in the GUI |
 | `UNIFI_ALLOW_POWER_CYCLE` | `true` permits separately confirmed PoE actions when `DRY_RUN=false` |
 | `UNIFI_CA_PEM` | Optional trusted CA certificate text for the UDM, entered as a multiline YAML value |
 | `networks.management.name` | Existing Caddy bridge name |
@@ -31,6 +31,8 @@ Quote environment values, especially booleans. For a literal `$` in a password o
 Environment settings override the legacy files. An explicit empty `UNIFI_ORIGIN` disables UniFi even if an older settings file is still mounted. Without the new environment settings, existing `AUTH_FILE`, `PROFILES_FILE`, and `UNIFI_CONFIG_FILE` behavior remains supported.
 
 ## UniFi example
+
+**Recommended (v0.3.1+):** supply only the origin, API key, optional CA and power-cycle flag, then use **Connect UniFi / select port** on the dashboard. Sites and switches are discovered automatically. The manual UUID/JSON example below remains available as an advanced override; it is not required. GUI mappings are saved in the persistent database.
 
 Enter these values under the **phone-manager** environment block, replacing all examples:
 
