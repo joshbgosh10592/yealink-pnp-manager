@@ -1,0 +1,21 @@
+# Import INSIDE the existing HTTP provisioning site block.
+# Share ONLY this dedicated log directory with phone-manager (read-only there).
+log phone_provisioning {
+    output file /var/log/phone-provisioning/access.log {
+        mode 0644
+        roll_size 5MiB
+        roll_keep 4
+        roll_keep_for 168h
+        roll_uncompressed
+    }
+    format filter {
+        wrap json
+        fields {
+            request>headers delete
+            request>tls delete
+            resp_headers delete
+            user_id delete
+            request>uri regexp "[?].*$" ""
+        }
+    }
+}

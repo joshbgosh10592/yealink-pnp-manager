@@ -95,7 +95,7 @@ class WebTests(Base):
         audit = page.split('<h2 id="logs">', 1)[1]
         self.assertIn('<th>Event</th><th>Profile</th>', audit)
         self.assertIn('<td>sip_acknowledged</td><td>staff</td>', audit)
-        self.assertIn('Download and application are not verified.', audit)
+        self.assertIn('Download and application are not verified by SIP acknowledgment.', audit)
         self.assertNotIn('SECRET-CONFIG-PASSWORD', audit)
 
     def test_profile_preview_tampering_rejected(self):

@@ -71,3 +71,7 @@ Three new tests cover saved switch-name persistence, dashboard rendering without
 ## Combined profile assignment
 
 Ten additional tests cover confirmed profile/link updates, None removal, model/profile-file preservation, idempotent existing links, active-attempt and stale-page rejection, passive-mode immutability, safe refusal of regular/broken/external/paused targets, cleanup after rename failures, and fixed permission/read-only/full-storage errors without inventory changes or sensitive details. The live host filesystem permissions have not been independently inspected; a writable Docker bind alone does not establish directory write access.
+
+## Caddy file-request audit
+
+Automated coverage includes HTTP results, query/header/body exclusion, bounded imports, partial writes, rotation/copy/truncation deduplication, persistent cursors, concurrent readers, inaccessible files, symlink rejection, stale IP matching and authenticated GUI filtering. `tests/caddy_access_smoke.py` runs in CI with a real Caddy container and imports 200/404/HEAD/302/304 responses through a read-only volume as UID 10001. Actual Pi, LAN attribution and phone application remain deployment checks.

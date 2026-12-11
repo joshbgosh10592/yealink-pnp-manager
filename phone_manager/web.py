@@ -13,6 +13,7 @@ from werkzeug.exceptions import HTTPException
 from .core import ARM_WINDOWS, SafeError, from_env
 from .unifi import PoE
 from .environment import credentials as environment_credentials
+from .access_log import AccessLog, outcome
 
 
 def create_app(manager=None, credentials=None, origin=None, poe=None):
@@ -25,7 +26,9 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
     if len(credentials['session_key']) < 64 or not credentials['password_hash'].startswith('pbkdf2:sha256:'):
         raise ValueError('Use the credential setup utility')
     poe = poe or PoE(m)
+    access_log = AccessLog(m, os.environ.get("PROVISION_LOG_DIR", ""))
     app = Flask(__name__)
+    app.jinja_env.globals["http_outcome"] = outcome
     app.config.update(SECRET_KEY=credentials['session_key'], SESSION_COOKIE_SECURE=True,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
                       SESSION_COOKIE_NAME='__Host-phone-manager', SESSION_COOKIE_PATH='/',
@@ -121,11 +124,17 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
 
     @app.get('/')
     def index():
+        access_status = access_log.sync()
+        audit_http_only = request.args.get("audit") == "http"
         with m.lock(), m.connect() as c:
             m.expire(c)
             devices = [dict(r) for r in c.execute('SELECT * FROM devices ORDER BY seen DESC LIMIT 500')]
             attempts = c.execute('SELECT id,mac,ip,profile,state,created,expires,mode FROM attempts ORDER BY created DESC LIMIT 200').fetchall()
-            events = c.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 200').fetchall()
+            events = c.execute('''SELECT a.*, h.ip AS http_ip, h.method AS http_method,
+                                  h.path AS http_path, h.status AS http_status, h.bytes AS http_bytes
+                                  FROM audit a LEFT JOIN http_requests h ON h.audit_id=a.id
+                                  WHERE (?=0 OR h.audit_id IS NOT NULL)
+                                  ORDER BY a.at DESC, a.id DESC LIMIT 200''', (int(audit_http_only),)).fetchall()
             health = c.execute('SELECT * FROM health WHERE id=1').fetchone()
             c.execute("UPDATE poe_actions SET state='expired' WHERE state='preview' AND expires<=?", (time.time(),))
             poe_history = c.execute('SELECT mac,label,device,port,mode,state,created FROM poe_actions ORDER BY created DESC LIMIT 50').fetchall()
@@ -146,6 +155,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             except SafeError:
                 profiles.append((name, False))
         return render_template('index.html', devices=devices, attempts=attempts, events=events,
+                               access_status=access_status, audit_http_only=audit_http_only,
                                profiles=profiles, dry=m.dry_run, writes=m.writes, arm_windows=ARM_WINDOWS, poe_history=poe_history,
                                healthy=health and time.time() - health['beat'] < 10,
                                listener_mode=health['mode'] if health else 'unknown')

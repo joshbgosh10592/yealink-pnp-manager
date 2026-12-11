@@ -32,3 +32,7 @@ Keep the same data volume/bind mount and stack name to preserve inventory. Save 
 Defaults are passive, configuration files are read-only, and PoE writes are disabled. A SIP acknowledgment is not proof that the phone applied configuration; a UniFi acknowledgment is not proof that the phone restarted.
 
 The older file-based installer remains compatible for existing deployments; it is no longer the recommended first-install path. See [operations and recovery](OPERATIONS.md), [publishing](PUBLISH.md), and [verification status](VALIDATION.md).
+
+## Actual file requests in the audit log
+
+Connect Caddy's dedicated access logs to show requested filenames, client IPs, HTTP results and byte counts directly in the GUI. See [FILE_DOWNLOADS.md](FILE_DOWNLOADS.md) for the one-time Portainer/Caddy setup. This records server responses without claiming that configuration was applied.

@@ -17,6 +17,7 @@ Use [compose.yaml](compose.yaml) with a v0.3.0-or-later image. Paste it into Por
 | `ADMIN_USERNAME` | Login name; defaults to `admin` |
 | `ADMIN_PASSWORD` | Your password, 8–256 characters; replace the shipped placeholder |
 | `ALLOW_SYMLINK_WRITES` | Explicit enable for applying approved MAC links; also requires live mode and a writable config mount |
+| `PROVISION_LOG_DIR` | Optional read-only Caddy access-log directory in the web container; blank disables import. See [FILE_DOWNLOADS.md](FILE_DOWNLOADS.md) for the shared mount and Caddy setup |
 | `UNIFI_ORIGIN` | Local UDM HTTPS origin; empty string disables integration |
 | `UNIFI_API_KEY` | Local Integration API key, entered directly here |
 | `UNIFI_SITE_ID` | Optional site UUID for manual JSON overrides; omit for GUI selection |

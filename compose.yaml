@@ -24,6 +24,8 @@ services:
       ADMIN_USERNAME: "admin"
       ADMIN_PASSWORD: "CHANGE-ME-BEFORE-DEPLOYING"
       ALLOW_SYMLINK_WRITES: "false"
+      # Optional GUI file-request audit; connect Caddy logs per FILE_DOWNLOADS.md.
+      PROVISION_LOG_DIR: ""  # Set /provision-logs and uncomment its mount below.
       # Optional UniFi: leave the origin blank to disable.
       UNIFI_ORIGIN: ""
       UNIFI_API_KEY: ""
@@ -35,6 +37,7 @@ services:
     volumes:
       - phone-data:/data
       - *phone-config
+      # - /srv/phone-manager/access-logs:/provision-logs:ro
     networks:
       management:
         aliases: [yealink-pnp-manager-web]
