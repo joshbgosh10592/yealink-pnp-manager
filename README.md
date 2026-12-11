@@ -35,4 +35,4 @@ The older file-based installer remains compatible for existing deployments; it i
 
 ## Actual file requests in the audit log
 
-Connect Caddy's dedicated access logs to show requested filenames, client IPs, HTTP results and byte counts directly in the GUI. See [FILE_DOWNLOADS.md](FILE_DOWNLOADS.md) for the one-time Portainer/Caddy setup. This records server responses without claiming that configuration was applied.
+Enable the [built-in provisioning server](PROVISIONING.md) in the phone listener to serve existing files and record filenames, resolved targets/profiles, client IPs, HTTP results and byte counts directly in the GUI. It works by IP or behind an ordinary reverse proxy, without shared access logs. A [standalone LAN Compose example](compose.standalone.yaml) is included. [External Caddy log import](FILE_DOWNLOADS.md) remains optional. Server responses do not prove configuration was applied.

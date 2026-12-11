@@ -21,9 +21,11 @@ jobs:
       - run: python tools/check_public.py
       - run: pip check
       - run: docker compose -f compose.yaml config --quiet
+      - run: docker compose -f compose.standalone.yaml config --quiet
       - run: docker build -t phone-manager:test .
       - run: python tests/container_smoke.py
       - run: python tests/caddy_access_smoke.py
+      - run: python tests/builtin_http_smoke.py
   image:
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     needs: test

@@ -9,6 +9,11 @@ x-phone-settings: &phone-settings
   VOICE_CIDR: "192.0.2.0/24"
   PROFILES_JSON: '{"staff":"yealink-staff.cfg","common-area":"yealink-common-area.cfg"}'
   DRY_RUN: "true"
+  # Optional built-in file serving and automatic HTTP audit (no Caddy logs needed).
+  PROVISION_HTTP_ENABLED: "false"
+  PROVISION_HTTP_PORT: "8080"
+  # Default clients: VOICE_CIDR. Trust only your proxy container name or IP/CIDR.
+  PROVISION_HTTP_TRUSTED_PROXIES: ""
 
 services:
   phone-manager:
@@ -21,6 +26,7 @@ services:
     environment:
       <<: *phone-settings
       PUBLIC_ORIGIN: "https://phones.example.invalid"
+      ALLOW_HTTP_MANAGEMENT: "false"  # Explicit opt-in for direct LAN HTTP only.
       ADMIN_USERNAME: "admin"
       ADMIN_PASSWORD: "CHANGE-ME-BEFORE-DEPLOYING"
       ALLOW_SYMLINK_WRITES: "false"
@@ -45,6 +51,7 @@ services:
   phone-listener:
     image: *image
     command: ["python", "-m", "phone_manager.sip"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
@@ -54,6 +61,9 @@ services:
       - phone-data:/data
       - *phone-config
     networks:
+      # For a reverse proxy, also attach management and set its trusted name above:
+      # management:
+      #   aliases: [yealink-pnp-manager-files]
       voice:
         ipv4_address: *voice-ip
 

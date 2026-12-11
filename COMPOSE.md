@@ -1,5 +1,7 @@
 # All application settings in Compose
 
+For a standalone LAN installation without a reverse proxy, use [compose.standalone.yaml](compose.standalone.yaml). For built-in phone file serving and ordinary reverse-proxy setup, see [PROVISIONING.md](PROVISIONING.md).
+
 Use [compose.yaml](compose.yaml) with a v0.3.0-or-later image. Paste it into Portainer's Web editor, edit its values, and deploy. `x-image`, `x-phone-config`, and `x-phone-settings` are YAML anchors: they let you edit shared values once for both services. Keep both services: one runs the management GUI on the bridge, the other listens for SIP on the voice macvlan. The listener does not receive administrator credentials or the UniFi API key.
 
 ## Settings
@@ -17,6 +19,11 @@ Use [compose.yaml](compose.yaml) with a v0.3.0-or-later image. Paste it into Por
 | `ADMIN_USERNAME` | Login name; defaults to `admin` |
 | `ADMIN_PASSWORD` | Your password, 8–256 characters; replace the shipped placeholder |
 | `ALLOW_SYMLINK_WRITES` | Explicit enable for applying approved MAC links; also requires live mode and a writable config mount |
+| `PROVISION_HTTP_ENABLED` | Enable the listener's built-in read-only file server and direct audit; see [PROVISIONING.md](PROVISIONING.md) |
+| `PROVISION_HTTP_PORT` | Listener HTTP port, default 8080 |
+| `PROVISION_HTTP_TRUSTED_PROXIES` | Optional proxy container name/IP/CIDR; empty for direct IP access |
+| `PROVISION_HTTP_ALLOWED_CIDRS` | Optional allowed client subnets; defaults to VOICE_CIDR |
+| `ALLOW_HTTP_MANAGEMENT` | Explicit direct LAN HTTP opt-in; false by default |
 | `PROVISION_LOG_DIR` | Optional read-only Caddy access-log directory in the web container; blank disables import. See [FILE_DOWNLOADS.md](FILE_DOWNLOADS.md) for the shared mount and Caddy setup |
 | `UNIFI_ORIGIN` | Local UDM HTTPS origin; empty string disables integration |
 | `UNIFI_API_KEY` | Local Integration API key, entered directly here |

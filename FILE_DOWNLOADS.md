@@ -1,4 +1,6 @@
-# File requests in the GUI audit log
+# Optional external Caddy access-log import
+
+**Recommended for new deployments:** use the [built-in provisioning server](PROVISIONING.md). It records downloads directly and requires none of the Caddy logging setup below. This document remains for installations that keep serving files in Caddy.
 
 Phone Manager can import Caddy access logs and show which provisioning filenames were requested, the client IP, HTTP status and response byte count. Open **Audit log → File requests only**. Use **Refresh audit log** to import newly written records. There is no console command needed for day-to-day use.
 

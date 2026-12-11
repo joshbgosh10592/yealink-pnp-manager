@@ -1,0 +1,82 @@
+# Standalone LAN example: no reverse proxy or pre-existing management bridge.
+# HTTP management is unencrypted; use only on a trusted LAN/VPN.
+# Voice macvlan must already exist; change all example IPs/paths/passwords.
+# Paste into Portainer > Stacks > Add stack > Web editor.
+# Replace example addresses/paths and ADMIN_PASSWORD before deploying.
+# Literal $ in passwords/API keys must be written as $$ in Compose.
+x-image: &image ghcr.io/joshbgosh10592/yealink-pnp-manager:latest
+x-phone-config: &phone-config /srv/yealink:/config:ro
+x-phone-settings: &phone-settings
+  PROVISION_URL: "http://192.0.2.5:8080/"
+  VOICE_IP: &voice-ip "192.0.2.5"
+  VOICE_CIDR: "192.0.2.0/24"
+  PROFILES_JSON: '{"staff":"yealink-staff.cfg","common-area":"yealink-common-area.cfg"}'
+  DRY_RUN: "true"
+  # Optional built-in file serving and automatic HTTP audit (no Caddy logs needed).
+  PROVISION_HTTP_ENABLED: "true"
+  PROVISION_HTTP_PORT: "8080"
+  # Default clients: VOICE_CIDR. Trust only your proxy container name or IP/CIDR.
+  PROVISION_HTTP_TRUSTED_PROXIES: ""
+
+services:
+  phone-manager:
+    image: *image
+    ports: ["8088:8080"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    environment:
+      <<: *phone-settings
+      PUBLIC_ORIGIN: "http://192.0.2.10:8088"
+      ALLOW_HTTP_MANAGEMENT: "true"  # Explicit opt-in for direct LAN HTTP only.
+      ADMIN_USERNAME: "admin"
+      ADMIN_PASSWORD: "CHANGE-ME-BEFORE-DEPLOYING"
+      ALLOW_SYMLINK_WRITES: "false"
+      # Optional GUI file-request audit; connect Caddy logs per FILE_DOWNLOADS.md.
+      PROVISION_LOG_DIR: ""  # Set /provision-logs and uncomment its mount below.
+      # Optional UniFi: leave the origin blank to disable.
+      UNIFI_ORIGIN: ""
+      UNIFI_API_KEY: ""
+      # Select sites, switches and phone ports in the GUI after deployment.
+      UNIFI_ALLOW_POWER_CYCLE: "false"
+      # Optional PEM CA certificate, as a YAML | multiline string.
+      UNIFI_CA_PEM: ""
+      UNIFI_VERIFY_TLS: "true"  # Set false to skip UDM certificate checks (v0.3.2+).
+    volumes:
+      - phone-data:/data
+      - *phone-config
+      # - /srv/phone-manager/access-logs:/provision-logs:ro
+    networks:
+      management:
+        aliases: [yealink-pnp-manager-web]
+
+  phone-listener:
+    image: *image
+    command: ["python", "-m", "phone_manager.sip"]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment: *phone-settings
+    volumes:
+      - phone-data:/data
+      - *phone-config
+    networks:
+      # For a reverse proxy, also attach management and set its trusted name above:
+      # management:
+      #   aliases: [yealink-pnp-manager-files]
+      voice:
+        ipv4_address: *voice-ip
+
+volumes:
+  phone-data:
+
+networks:
+  management:
+    driver: bridge
+  voice:
+    external: true
+    name: voice_macvlan

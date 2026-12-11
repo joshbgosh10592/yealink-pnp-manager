@@ -17,7 +17,11 @@ MAX_FILES = 32
 LOGGER = 'http.log.access.phone_provisioning'
 
 
-def outcome(method, status):
+def outcome(method, status, actor="caddy", delivery=None):
+    if delivery == "pending":
+        return "Response started; completion unknown"
+    if delivery == "interrupted":
+        return "Transfer interrupted; completion not confirmed"
     if status == 304:
         return 'Not modified (no file body)'
     if 200 <= status < 300:
@@ -26,7 +30,7 @@ def outcome(method, status):
         if status == 206:
             return 'Partial content served'
         if status == 200:
-            return 'Served by Caddy'
+            return 'Served by Caddy' if actor == 'caddy' else 'Served by listener'
         return 'Successful response'
     if 300 <= status < 400:
         return 'Redirect (not a file download)'
@@ -54,6 +58,12 @@ class AccessLog:
                     discarding INTEGER NOT NULL);
                 CREATE INDEX IF NOT EXISTS audit_by_time ON audit(at DESC, id DESC);
             ''')
+            c.execute('BEGIN IMMEDIATE')
+            columns = {r['name'] for r in c.execute('PRAGMA table_info(http_requests)')}
+            for name in ('target', 'delivery'):
+                if name not in columns:
+                    c.execute('ALTER TABLE http_requests ADD COLUMN ' + name + ' TEXT')
+            c.execute('CREATE TABLE IF NOT EXISTS provision_http_health (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL, beat REAL NOT NULL)')
 
     def parse(self, raw):
         """Return only allowlisted metadata. Discard raw input and all headers."""
@@ -104,7 +114,7 @@ class AccessLog:
         mac = matches[0]['mac'] if len(matches) == 1 else None
         event = c.execute('INSERT INTO audit(at,actor,event,mac) VALUES(?,?,?,?)',
                           (at, 'caddy', 'http_request', mac))
-        c.execute('INSERT INTO http_requests VALUES(?,?,?,?,?,?,?)',
+        c.execute('INSERT INTO http_requests(digest,audit_id,ip,method,path,status,bytes) VALUES(?,?,?,?,?,?,?)',
                   (digest, event.lastrowid, ip, method, path, status, size))
         return True
 

@@ -75,3 +75,7 @@ Ten additional tests cover confirmed profile/link updates, None removal, model/p
 ## Caddy file-request audit
 
 Automated coverage includes HTTP results, query/header/body exclusion, bounded imports, partial writes, rotation/copy/truncation deduplication, persistent cursors, concurrent readers, inaccessible files, symlink rejection, stale IP matching and authenticated GUI filtering. `tests/caddy_access_smoke.py` runs in CI with a real Caddy container and imports 200/404/HEAD/302/304 responses through a read-only volume as UID 10001. Actual Pi, LAN attribution and phone application remain deployment checks.
+
+## Built-in provisioning
+
+Read-only file serving is tested for direct IP and trusted-proxy clients, forwarding-header spoof protection, root confinement and symlink chains, rejected special/oversized files, HEAD/404 handling, audited resolved targets/profiles, content/query/header exclusion, audit-write failure, interrupted responses, schema compatibility, process supervision and explicit standalone HTTP management opt-in. CI also runs the non-root Gunicorn service directly and behind an unmodified Caddy reverse-proxy route. Production ARM64 phone downloads and local-setting application remain unverified until tested at the site.

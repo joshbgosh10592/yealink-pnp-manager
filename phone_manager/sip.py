@@ -1,6 +1,7 @@
 """Bounded SIP PnP parser. Never log datagrams or arbitrary header values."""
 import re
 import socket
+import signal
 import time
 import uuid
 import ipaddress
@@ -148,6 +149,10 @@ class Listener:
 
 
 def main():
+    from .provision_http import ProvisionProcess
+    def stop(*_):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop)
     m = from_env()
     # Exclusive lifetime lock prevents two workers from cancelling each other's arms.
     import fcntl
@@ -161,18 +166,20 @@ def main():
             s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(VOICE_IP))
             s.settimeout(1)
             m.startup()
-            listener = Listener(m, s.sendto)
-            print('SIP listener ready; mode=' + ('dry_run' if m.dry_run else 'live'), flush=True)
-            last = 0
-            while True:
-                if time.monotonic() - last >= 1:
-                    m.heartbeat()
-                    last = time.monotonic()
-                try:
-                    data, addr = s.recvfrom(8193)
-                except socket.timeout:
-                    continue
-                listener.handle(data, addr)
+            with ProvisionProcess(m) as http:
+                listener = Listener(m, s.sendto)
+                print('SIP listener ready; mode=' + ('dry_run' if m.dry_run else 'live'), flush=True)
+                last = 0
+                while True:
+                    if time.monotonic() - last >= 1:
+                        m.heartbeat()
+                        http.heartbeat()
+                        last = time.monotonic()
+                    try:
+                        data, addr = s.recvfrom(8193)
+                    except socket.timeout:
+                        continue
+                    listener.handle(data, addr)
 
 
 if __name__ == '__main__':

@@ -21,17 +21,22 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
     credentials = credentials or environment_credentials(m)
     origin = origin or os.environ['PUBLIC_ORIGIN']
     parsed = urlsplit(origin)
-    if parsed.scheme != 'https' or parsed.path or parsed.query or parsed.fragment or parsed.username:
-        raise ValueError('PUBLIC_ORIGIN must be an HTTPS origin with no trailing slash')
+    http_allowed = os.environ.get('ALLOW_HTTP_MANAGEMENT', 'false')
+    if http_allowed not in ('true', 'false'):
+        raise ValueError('ALLOW_HTTP_MANAGEMENT must be true or false')
+    secure = parsed.scheme == 'https'
+    if (parsed.scheme not in ('http', 'https') or (not secure and http_allowed != 'true')
+            or not parsed.hostname or parsed.path or parsed.query or parsed.fragment or parsed.username):
+        raise ValueError('PUBLIC_ORIGIN must be an HTTPS origin; direct LAN HTTP requires ALLOW_HTTP_MANAGEMENT=true')
     if len(credentials['session_key']) < 64 or not credentials['password_hash'].startswith('pbkdf2:sha256:'):
         raise ValueError('Use the credential setup utility')
     poe = poe or PoE(m)
     access_log = AccessLog(m, os.environ.get("PROVISION_LOG_DIR", ""))
     app = Flask(__name__)
     app.jinja_env.globals["http_outcome"] = outcome
-    app.config.update(SECRET_KEY=credentials['session_key'], SESSION_COOKIE_SECURE=True,
+    app.config.update(SECRET_KEY=credentials['session_key'], SESSION_COOKIE_SECURE=secure,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
-                      SESSION_COOKIE_NAME='__Host-phone-manager', SESSION_COOKIE_PATH='/',
+                      SESSION_COOKIE_NAME='__Host-phone-manager' if secure else 'phone-manager-lan', SESSION_COOKIE_PATH='/',
                       PERMANENT_SESSION_LIFETIME=datetime.timedelta(minutes=30),
                       MAX_CONTENT_LENGTH=8192, MAX_FORM_PARTS=16, MAX_FORM_MEMORY_SIZE=8192,
                       TRUSTED_HOSTS=[parsed.hostname])
@@ -115,7 +120,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             with m.connect() as c:
                 m.event(c, 'anonymous', 'login_failed')
             flash('Sign-in failed.')
-        return render_template('login.html')
+        return render_template('login.html', management_secure=secure)
 
     @app.post('/logout')
     def logout():
@@ -131,11 +136,13 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             devices = [dict(r) for r in c.execute('SELECT * FROM devices ORDER BY seen DESC LIMIT 500')]
             attempts = c.execute('SELECT id,mac,ip,profile,state,created,expires,mode FROM attempts ORDER BY created DESC LIMIT 200').fetchall()
             events = c.execute('''SELECT a.*, h.ip AS http_ip, h.method AS http_method,
-                                  h.path AS http_path, h.status AS http_status, h.bytes AS http_bytes
+                                  h.path AS http_path, h.status AS http_status, h.bytes AS http_bytes,
+                                  h.target AS http_target, h.delivery AS http_delivery
                                   FROM audit a LEFT JOIN http_requests h ON h.audit_id=a.id
                                   WHERE (?=0 OR h.audit_id IS NOT NULL)
                                   ORDER BY a.at DESC, a.id DESC LIMIT 200''', (int(audit_http_only),)).fetchall()
             health = c.execute('SELECT * FROM health WHERE id=1').fetchone()
+            http_health = c.execute('SELECT * FROM provision_http_health WHERE id=1').fetchone()
             c.execute("UPDATE poe_actions SET state='expired' WHERE state='preview' AND expires<=?", (time.time(),))
             poe_history = c.execute('SELECT mac,label,device,port,mode,state,created FROM poe_actions ORDER BY created DESC LIMIT 50').fetchall()
         assigned_ports = poe.assigned_ports()
@@ -154,8 +161,10 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                 profiles.append((name, True))
             except SafeError:
                 profiles.append((name, False))
-        return render_template('index.html', devices=devices, attempts=attempts, events=events,
+        return render_template('index.html', management_secure=secure, devices=devices, attempts=attempts, events=events,
                                access_status=access_status, audit_http_only=audit_http_only,
+                               builtin_http=http_health and http_health["enabled"],
+                               builtin_http_healthy=http_health and time.time() - http_health["beat"] < 10,
                                profiles=profiles, dry=m.dry_run, writes=m.writes, arm_windows=ARM_WINDOWS, poe_history=poe_history,
                                healthy=health and time.time() - health['beat'] < 10,
                                listener_mode=health['mode'] if health else 'unknown')
