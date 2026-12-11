@@ -83,6 +83,21 @@ class WebTests(Base):
         with self.m.connect() as c:
             self.assertEqual(c.execute('SELECT profile FROM devices').fetchone()[0], 'staff')
 
+    def test_audit_retains_attempt_profile_after_reassignment(self):
+        self.ready()
+        attempt = self.arm()
+        with self.m.connect() as c:
+            row = c.execute('SELECT * FROM attempts WHERE id=?', (attempt,)).fetchone()
+            self.m.transition(c, row, 'sip_acknowledged')
+        self.m.assign(MAC, 'common-area')
+        self.login()
+        page = self.get().get_data(as_text=True)
+        audit = page.split('<h2 id="logs">', 1)[1]
+        self.assertIn('<th>Event</th><th>Profile</th>', audit)
+        self.assertIn('<td>sip_acknowledged</td><td>staff</td>', audit)
+        self.assertIn('Download and application are not verified.', audit)
+        self.assertNotIn('SECRET-CONFIG-PASSWORD', audit)
+
     def test_profile_preview_tampering_rejected(self):
         self.login()
         self.m.assign(MAC, 'staff')
