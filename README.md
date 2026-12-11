@@ -1,18 +1,18 @@
 # Yealink PnP Manager
 
-A small, self-hosted inventory and provisioning assistant for Yealink phones, including optional confirmed UniFi PoE restarts. Works alongside your existing provisioning server and Microsoft Teams SIP Gateway; it is not a PBX.
+A small, self-hosted inventory and provisioning assistant for Yealink phones, including optional confirmed UniFi PoE restarts. Includes optional built-in provisioning file serving and download auditing, or works alongside an existing file server. Supports Microsoft Teams SIP Gateway; it is not a PBX.
 
 ## Deploy with Portainer
 
-1. Copy [compose.yaml](compose.yaml) into **Stacks → Add stack → Web editor**.
+1. Choose [compose.standalone.yaml](compose.standalone.yaml) for direct LAN/IP access, or [compose.yaml](compose.yaml) for an existing HTTPS reverse proxy. Paste it into **Stacks → Add stack → Web editor**.
 2. Edit the addresses, existing configuration directory, profiles and administrator password directly in that file.
 3. Deploy. Docker pulls the image and creates the persistent data volume. The app initializes its database and login automatically.
 
 **No clone, installer, `.env`, profiles file, credentials file, or migration script is required.** UniFi's API key and mappings can also be entered directly in Compose. See [COMPOSE.md](COMPOSE.md) for the settings and conversion of an existing install.
 
-The Compose-native configuration requires the new **v0.3.0 or later** image. Publish that release from main and wait for its ARM64/amd64 build before deploying this template. Older images do not support these settings. The release workflow now publishes both the explicit version and `latest`; `latest` is not created by merely pushing source to main.
+The built-in file server and standalone HTTP management require **v0.3.6 or later**. Publish a release containing these changes from main and wait for its ARM64/amd64 build before deploying the new settings. The release workflow now publishes both the explicit version and `latest`; `latest` is not created by merely pushing source to main.
 
-You still need your existing external voice macvlan and Caddy bridge, approved phone configuration files and a Caddy HTTPS management route. Those are existing infrastructure, just as they are for other applications behind Caddy. Nothing changes DHCP, VLANs, the provisioning URL, or existing model/MAC symlinks during setup.
+You need an existing external voice macvlan and approved phone configuration files. The standalone example creates its own management bridge and needs no Caddy installation. A reverse-proxy deployment uses your existing bridge and an ordinary HTTP upstream route; any suitable proxy can be used. See [PROVISIONING.md](PROVISIONING.md). Nothing changes DHCP, VLANs, Teams settings, or existing model/MAC symlinks during setup.
 
 ## Update
 
@@ -23,7 +23,7 @@ Keep the same data volume/bind mount and stack name to preserve inventory. Save 
 ## Controls
 
 - Passive SIP PnP discovery at `224.0.1.75:5060`, SQLite inventory and web GUI.
-- Password login, exact Origin checks, CSRF protection and secure session cookies.
+- Password login, exact Origin checks, CSRF protection and secure session cookies with HTTPS (direct LAN HTTP requires explicit opt-in).
 - One confirmed profile assignment applies its MAC symlink; None safely removes that link (v0.3.4+). No config contents are displayed.
 - One-shot provisioning windows up to one hour. Unarmed devices receive no replies.
 - Optional [UniFi PoE controls](UNIFI.md): GUI site/switch discovery and port selection, connection diagnostics, confirmation, simulation and audit history (v0.3.1+).

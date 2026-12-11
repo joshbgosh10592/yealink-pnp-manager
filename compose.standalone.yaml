@@ -1,3 +1,4 @@
+# Built-in provisioning and standalone HTTP options require v0.3.6+.
 # Standalone LAN example: no reverse proxy or pre-existing management bridge.
 # HTTP management is unencrypted; use only on a trusted LAN/VPN.
 # Voice macvlan must already exist; change all example IPs/paths/passwords.

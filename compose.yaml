@@ -1,3 +1,4 @@
+# Built-in provisioning and standalone HTTP options require v0.3.6+.
 # Paste into Portainer > Stacks > Add stack > Web editor.
 # Replace example addresses/paths and ADMIN_PASSWORD before deploying.
 # Literal $ in passwords/API keys must be written as $$ in Compose.
