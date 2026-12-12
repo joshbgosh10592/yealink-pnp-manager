@@ -31,10 +31,10 @@ Keep your current `PROVISION_URL` unchanged. In the shared phone settings, add:
 PROVISION_HTTP_ENABLED: "true"
 PROVISION_HTTP_PORT: "8080"
 PROVISION_HTTP_TRUSTED_PROXIES: "caddy"
-PROVISION_HTTP_ALLOWED_CIDRS: "192.0.2.0/24 198.51.100.0/24 203.0.113.0/29 203.0.113.200/32"
+PROVISION_HTTP_PROXY_ONLY: "true"
 ```
 
-`caddy` is the proxy's container DNS name on the shared Docker bridge. This also accepts space/comma-separated trusted IPs or CIDRs. For another proxy, use its container name/IP instead. Do not broadly trust all networks. Proxy DNS addresses are refreshed every 30 seconds; failed resolution removes that hostname's trusted addresses.
+`caddy` is the proxy's container DNS name on the shared Docker bridge. This also accepts space/comma-separated trusted IPs or CIDRs. For another proxy, use its container name/IP instead. Do not broadly trust all networks. Proxy-only mode resolves names per request. Other modes cache them for 30 seconds. Failed resolution removes that hostname's trusted addresses.
 
 In **phone-listener**, add a temporary writable directory for Gunicorn and attach the existing management bridge as well as its voice macvlan:
 
@@ -53,17 +53,17 @@ Replace the provisioning site's `root`, `file_server`, and special logging confi
 
 ```caddyfile
 http://provisioning.example.invalid {
-    @unauthorized not remote_ip 192.0.2.0/24 198.51.100.0/24 203.0.113.0/29 203.0.113.200/32
+    @unauthorized not remote_ip 192.0.2.0/24
     respond @unauthorized "403 Forbidden - Unauthorized Network" 403
     reverse_proxy yealink-pnp-manager-files:8080
 }
 ```
 
-Replace the example hostname and networks with your own. For an internal-only site, keep the existing Caddy allowlist and set PROVISION_HTTP_ALLOWED_CIDRS to the same client ranges. Without that setting the listener allows only VOICE_CIDR. Direct IP requests bypass Caddy and still face the listener allowlist. Requests blocked at Caddy never reach the listener audit. This example assumes clients connect directly to Caddy. Preserve any additional access rules your site needs, and leave unrelated sites and the management proxy alone. Other proxies should preserve the request path and **overwrite or append the real connecting client IP** in `X-Forwarded-For`. The server uses the last IP in that header only when the direct peer matches `PROVISION_HTTP_TRUSTED_PROXIES`. Caddy's normal reverse proxy supplies this header without custom logging configuration.
+Replace the hostname and voice subnet with your own. In proxy-only mode (v0.3.8+), set the provisioning client allowlist only on the proxy. Keep administrator networks on the separate management site. Remove PROVISION_HTTP_ALLOWED_CIDRS from Compose. VOICE_CIDR remains required for SIP discovery. The listener rejects direct HTTP clients, including clients on the voice VLAN. Configure only a trusted proxy hostname or individual IP, and restrict every proxy route to this upstream. Requests blocked by the proxy never reach the listener audit. This example assumes clients connect directly to Caddy. Preserve any additional access rules your site needs, and leave unrelated sites and the management proxy alone. Other proxies should preserve the request path and **overwrite or append the real connecting client IP** in `X-Forwarded-For`. The server uses the last IP in that header only when the direct peer matches `PROVISION_HTTP_TRUSTED_PROXIES`. Caddy's normal reverse proxy supplies this header without custom logging configuration.
 
 Remove `PROVISION_LOG_DIR` (or set it to `""`) and remove the `/provision-logs` mount from **phone-manager**. The dedicated Caddy log mount can also be removed if nothing else uses it. Previously imported audit records remain in SQLite.
 
-Update the Phone Manager stack with the new image first, then change/reload the proxy route. The existing `http://HOST/` provisioning URL, XML directory URLs, Teams gateway settings and model/MAC symlinks stay valid. Direct `http://VOICE_IP:8080/` access works too; this does not change the hostname advertised in SIP NOTIFY. If your `PROVISION_URL` uses a path prefix, include that prefix on direct requests as well.
+Update the Phone Manager stack with the new image first, then change/reload the proxy route. The existing `http://HOST/` provisioning URL, XML directory URLs, Teams gateway settings and model/MAC symlinks stay valid. Direct `http://VOICE_IP:8080/` access requires proxy-only mode to be disabled. In that case, this does not change the hostname advertised in SIP NOTIFY. If your `PROVISION_URL` uses a path prefix, include that prefix on direct requests as well.
 
 ## Compose settings
 
@@ -72,13 +72,14 @@ Update the Phone Manager stack with the new image first, then change/reload the 
 | `PROVISION_HTTP_ENABLED` | `false`; explicitly enable serving files in the listener |
 | `PROVISION_HTTP_BIND` | `0.0.0.0`; optionally bind only a specific container IPv4 address |
 | `PROVISION_HTTP_PORT` | `8080`; unprivileged port 1024–65535 |
+| `PROVISION_HTTP_PROXY_ONLY` | Default `false`. Set `true` to accept only trusted proxy peers with a valid forwarded address and delegate client policy to them |
 | `PROVISION_HTTP_ALLOWED_CIDRS` | Defaults to `VOICE_CIDR`; space/comma-separated client subnets allowed to fetch files |
 | `PROVISION_HTTP_TRUSTED_PROXIES` | Empty; proxy peer names/IPs/CIDRs allowed to supply the real client IP |
 | `PROVISION_URL` | Exact URL advertised in SIP; use the hostname or direct listener IP and port, ending in `/` |
 | `ALLOW_HTTP_MANAGEMENT` | `false`; explicit opt-in for direct unencrypted LAN management |
 | `PUBLIC_ORIGIN` | Exact browser origin for GUI/CSRF checks; HTTPS normally, or HTTP with the opt-in above |
 
-Client subnet checks apply **after** trusted-proxy IP extraction. This means an internet request relayed through a trusted proxy is still rejected if its client IP is not in an allowed subnet. Direct clients cannot bypass the allowlist by forging forwarded headers. NAT may hide a phone's original IP; adjust routing or the allowlist deliberately, and expect IP attribution to reflect what the server actually sees.
+With proxy-only mode disabled, client subnet checks apply **after** trusted-proxy IP extraction. This means an internet request relayed through a trusted proxy is still rejected if its client IP is not in an allowed subnet. Direct clients cannot bypass the allowlist by forging forwarded headers. NAT may hide a phone's original IP; adjust routing or the allowlist deliberately, and expect IP attribution to reflect what the server actually sees.
 
 Management HTTP opt-in retains login, CSRF/origin checks, HttpOnly and SameSite cookies. HTTPS uses the existing secure `__Host-` cookie; direct HTTP uses a separate LAN session cookie. Switching schemes requires signing in again. Do not expose unencrypted management to the internet.
 

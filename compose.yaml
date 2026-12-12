@@ -15,7 +15,8 @@ x-phone-settings: &phone-settings
   PROVISION_HTTP_PORT: "8080"
   # Default clients: VOICE_CIDR. Trust only your proxy container name or IP/CIDR.
   PROVISION_HTTP_TRUSTED_PROXIES: ""
-  # For an internal proxy, match its allowed client networks (see PROVISIONING.md).
+  # v0.3.8+ only. To delegate client policy to a trusted proxy, enable this and omit ALLOWED_CIDRS.
+  PROVISION_HTTP_PROXY_ONLY: "false"
   # PROVISION_HTTP_ALLOWED_CIDRS: "192.0.2.0/24 198.51.100.0/24"
 
 services:

@@ -22,6 +22,7 @@ Use [compose.yaml](compose.yaml) with a v0.3.0-or-later image. Paste it into Por
 | `PROVISION_HTTP_ENABLED` | Enable the listener's built-in read-only file server and direct audit; see [PROVISIONING.md](PROVISIONING.md) |
 | `PROVISION_HTTP_PORT` | Listener HTTP port, default 8080 |
 | `PROVISION_HTTP_TRUSTED_PROXIES` | Optional proxy container name/IP/CIDR; empty for direct IP access |
+| `PROVISION_HTTP_PROXY_ONLY` | v0.3.8+. Only the named proxy or individual proxy IP can fetch files. Apply client restrictions on that proxy and omit PROVISION_HTTP_ALLOWED_CIDRS. |
 | `PROVISION_HTTP_ALLOWED_CIDRS` | Optional allowed client subnets; defaults to VOICE_CIDR |
 | `ALLOW_HTTP_MANAGEMENT` | Explicit direct LAN HTTP opt-in; false by default |
 | `PROVISION_LOG_DIR` | Optional read-only Caddy access-log directory in the web container; blank disables import. See [FILE_DOWNLOADS.md](FILE_DOWNLOADS.md) for the shared mount and Caddy setup |

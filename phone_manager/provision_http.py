@@ -42,9 +42,15 @@ def settings():
 class Clients:
     """Only configured proxy peers may supply X-Forwarded-For; use its last hop."""
     def __init__(self):
-        self.allowed = [ipaddress.ip_network(s) for s in os.environ.get(
+        mode = os.environ.get('PROVISION_HTTP_PROXY_ONLY', 'false')
+        if mode not in ('true', 'false'):
+            raise ValueError('PROVISION_HTTP_PROXY_ONLY must be true or false')
+        self.proxy_only = mode == 'true'
+        if self.proxy_only and os.environ.get('PROVISION_HTTP_ALLOWED_CIDRS', '').strip():
+            raise ValueError('Remove PROVISION_HTTP_ALLOWED_CIDRS when delegating client access to the proxy')
+        self.allowed = [] if self.proxy_only else [ipaddress.ip_network(s) for s in os.environ.get(
             'PROVISION_HTTP_ALLOWED_CIDRS', os.environ.get('VOICE_CIDR', '')).replace(',', ' ').split()]
-        if not self.allowed:
+        if not self.proxy_only and not self.allowed:
             raise ValueError('Set VOICE_CIDR or PROVISION_HTTP_ALLOWED_CIDRS')
         self.proxies, self.names = [], []
         for value in os.environ.get('PROVISION_HTTP_TRUSTED_PROXIES', '').replace(',', ' ').split():
@@ -54,6 +60,8 @@ class Clients:
                 if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}', value):
                     raise ValueError('Invalid proxy hostname or CIDR') from None
                 self.names.append(value)
+        if self.proxy_only and (not (self.names or self.proxies) or any(n.num_addresses != 1 for n in self.proxies)):
+            raise ValueError('Proxy-only mode requires a trusted proxy hostname or individual address')
         self.cached, self.deadline = set(), 0
         self.lock = threading.Lock()
 
@@ -63,7 +71,7 @@ class Clients:
         if not self.names:
             return False
         with self.lock:
-            if time.monotonic() >= self.deadline:
+            if self.proxy_only or time.monotonic() >= self.deadline:
                 found = set()
                 for name in self.names:
                     try:
@@ -80,6 +88,10 @@ class Clients:
                 client = ipaddress.ip_address((forwarded or '').rsplit(',', 1)[-1].strip())
             except ValueError:
                 return str(peer), False
+            if self.proxy_only:
+                return str(client), True
+        elif self.proxy_only:
+            return str(peer), False
         else:
             client = peer  # Ignore spoofed forwarding headers from direct clients.
         return str(client), any(client in n for n in self.allowed)

@@ -21,7 +21,7 @@ def main():
             root.chmod(0o755)
             (root / 'staff.cfg').write_text('fixture-phone-body')
             (root / '020000000001.cfg').symlink_to('staff.cfg')
-            (root / 'Caddyfile').write_text('http://provisioning.example.invalid:8080 {\n reverse_proxy files:8080\n}\n')
+            (root / 'Caddyfile').write_text('http://provisioning.example.invalid:8080 {\n @unauthorized not remote_ip 192.0.2.204/32\n respond @unauthorized 403\n reverse_proxy files:8080\n}\n')
             env = {'PROVISION_URL': 'http://provisioning.example.invalid:8080/',
                    'VOICE_IP': '192.0.2.5', 'VOICE_CIDR': '192.0.2.0/24',
                    'PROFILES_JSON': '{"staff":"staff.cfg"}', 'DRY_RUN': 'true',
@@ -79,6 +79,27 @@ assert 'fixture-phone-body' not in dump and 'not-for-audit' not in dump
 print('Non-root listener supervision and direct SQLite audit passed.')
 '''
             print(run('exec', listener, 'python', '-c', check).strip())
+            run('rm', '-f', listener)
+            args[args.index('PROVISION_HTTP_ALLOWED_CIDRS=192.0.2.204/32')] = 'PROVISION_HTTP_PROXY_ONLY=true'
+            run(*args, 'phone-manager:test', 'python', '-m', 'phone_manager.sip')
+            verify = """import urllib.request,urllib.error,time,sys
+for host, expected in [('192.0.2.5',403), ('192.0.2.10',int(sys.argv[1]))]:
+ for i in range(30):
+  try:
+   req=urllib.request.Request('http://'+host+':8080/020000000001.cfg',headers={'Host':'provisioning.example.invalid:8080','X-Forwarded-For':'192.0.2.204'})
+   with urllib.request.urlopen(req,timeout=2) as r:
+    status=r.status
+  except urllib.error.HTTPError as e:
+   status=e.code
+  except OSError:
+   status=0
+  if status not in (0,502,503): break
+  time.sleep(1)
+ assert status==expected,(host,status,expected)
+"""
+            for ip, expected in [('192.0.2.204', '200'), ('192.0.2.205', '403')]:
+                run('run', '--rm', '--network', network, '--ip', ip,
+                    'phone-manager:test', 'python', '-c', verify, expected)
     finally:
         subprocess.run(['docker', 'rm', '-f', proxy, listener], capture_output=True)
         subprocess.run(['docker', 'volume', 'rm', volume], capture_output=True)

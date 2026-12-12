@@ -101,6 +101,33 @@ class ProvisionHTTPTests(Base):
         self.assertEqual(self.get(ip='198.51.100.10').status_code, 403)
         self.assertEqual(self.get(ip='198.51.100.10', headers={'X-Forwarded-For': '203.0.113.7'}).status_code, 403)
 
+    def test_proxy_only_delegates_client_policy_and_blocks_direct_clients(self):
+        with patch.dict(os.environ, {'PROVISION_HTTP_PROXY_ONLY': 'true',
+                                     'PROVISION_HTTP_TRUSTED_PROXIES': '198.51.100.10',
+                                     'PROVISION_HTTP_ALLOWED_CIDRS': ''}):
+            self.client = create_app(self.m).test_client()
+        forwarded = {'X-Forwarded-For': '203.0.113.42'}
+        self.assertEqual(self.get().status_code, 403)
+        self.assertEqual(self.get(headers=forwarded).status_code, 403)
+        self.assertEqual(self.get(ip='198.51.100.10').status_code, 403)
+        self.assertEqual(self.get(ip='198.51.100.10', headers=forwarded).status_code, 200)
+        self.assertEqual(self.rows()[-1]['ip'], '203.0.113.42')
+
+    def test_proxy_only_requires_specific_proxy_and_no_conflicting_policy(self):
+        with patch.dict(os.environ, {'PROVISION_HTTP_PROXY_ONLY': 'true',
+                                     'PROVISION_HTTP_TRUSTED_PROXIES': 'caddy'}):
+            with self.assertRaises(ValueError):
+                Clients()
+            os.environ.pop('PROVISION_HTTP_ALLOWED_CIDRS')
+            for value in ('', '0.0.0.0/0', '198.51.100.0/24'):
+                os.environ['PROVISION_HTTP_TRUSTED_PROXIES'] = value
+                with self.assertRaises(ValueError):
+                    Clients()
+            os.environ['PROVISION_HTTP_TRUSTED_PROXIES'] = 'caddy'
+            clients = Clients()
+            with patch('phone_manager.provision_http.socket.getaddrinfo', side_effect=OSError):
+                self.assertFalse(clients.identify(ADDR[0], ADDR[0])[1])
+
     def test_docker_proxy_name_resolution_and_failure(self):
         with patch.dict(os.environ, {'PROVISION_HTTP_TRUSTED_PROXIES': 'caddy'}):
             clients = Clients()
