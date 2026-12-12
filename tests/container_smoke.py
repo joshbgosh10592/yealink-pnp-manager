@@ -30,6 +30,7 @@ for i in range(30):
   r=opener.open(urllib.request.Request('http://127.0.0.1:8080/login',headers={'Host':'phones.example.test'}),timeout=2)
   page=r.read().decode()
   assert r.status==200 and 'csrf' in page
+  assert 'Phone Manager v0.0.0-test' in page
   cookie=r.headers['Set-Cookie'].split(';',1)[0]
   break
  except Exception:

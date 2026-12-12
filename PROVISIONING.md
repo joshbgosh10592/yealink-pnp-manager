@@ -31,6 +31,7 @@ Keep your current `PROVISION_URL` unchanged. In the shared phone settings, add:
 PROVISION_HTTP_ENABLED: "true"
 PROVISION_HTTP_PORT: "8080"
 PROVISION_HTTP_TRUSTED_PROXIES: "caddy"
+PROVISION_HTTP_ALLOWED_CIDRS: "192.0.2.0/24 198.51.100.0/24 203.0.113.0/29 203.0.113.200/32"
 ```
 
 `caddy` is the proxy's container DNS name on the shared Docker bridge. This also accepts space/comma-separated trusted IPs or CIDRs. For another proxy, use its container name/IP instead. Do not broadly trust all networks. Proxy DNS addresses are refreshed every 30 seconds; failed resolution removes that hostname's trusted addresses.
@@ -52,11 +53,13 @@ Replace the provisioning site's `root`, `file_server`, and special logging confi
 
 ```caddyfile
 http://provisioning.example.invalid {
+    @unauthorized not remote_ip 192.0.2.0/24 198.51.100.0/24 203.0.113.0/29 203.0.113.200/32
+    respond @unauthorized "403 Forbidden - Unauthorized Network" 403
     reverse_proxy yealink-pnp-manager-files:8080
 }
 ```
 
-Use your real existing hostname. Preserve any additional access rules your site needs, and leave unrelated sites and the management proxy alone. Other proxies should preserve the request path and **overwrite or append the real connecting client IP** in `X-Forwarded-For`. The server uses the last IP in that header only when the direct peer matches `PROVISION_HTTP_TRUSTED_PROXIES`. Caddy's normal reverse proxy supplies this header without custom logging configuration.
+Replace the example hostname and networks with your own. For an internal-only site, keep the existing Caddy allowlist and set PROVISION_HTTP_ALLOWED_CIDRS to the same client ranges. Without that setting the listener allows only VOICE_CIDR. Direct IP requests bypass Caddy and still face the listener allowlist. Requests blocked at Caddy never reach the listener audit. This example assumes clients connect directly to Caddy. Preserve any additional access rules your site needs, and leave unrelated sites and the management proxy alone. Other proxies should preserve the request path and **overwrite or append the real connecting client IP** in `X-Forwarded-For`. The server uses the last IP in that header only when the direct peer matches `PROVISION_HTTP_TRUSTED_PROXIES`. Caddy's normal reverse proxy supplies this header without custom logging configuration.
 
 Remove `PROVISION_LOG_DIR` (or set it to `""`) and remove the `/provision-logs` mount from **phone-manager**. The dedicated Caddy log mount can also be removed if nothing else uses it. Previously imported audit records remain in SQLite.
 

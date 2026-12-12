@@ -33,6 +33,8 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
     poe = poe or PoE(m)
     access_log = AccessLog(m, os.environ.get("PROVISION_LOG_DIR", ""))
     app = Flask(__name__)
+    version_file = Path(__file__).with_name('VERSION')
+    app.jinja_env.globals['app_version'] = version_file.read_text().strip() if version_file.is_file() else 'dev'
     app.jinja_env.globals["http_outcome"] = outcome
     app.config.update(SECRET_KEY=credentials['session_key'], SESSION_COOKIE_SECURE=secure,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
