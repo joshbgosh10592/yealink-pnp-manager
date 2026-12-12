@@ -14,6 +14,7 @@ from .core import ARM_WINDOWS, SafeError, from_env
 from .unifi import PoE
 from .environment import credentials as environment_credentials
 from .access_log import AccessLog, outcome
+from .history import history
 
 
 def create_app(manager=None, credentials=None, origin=None, poe=None):
@@ -43,6 +44,10 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                       MAX_CONTENT_LENGTH=8192, MAX_FORM_PARTS=16, MAX_FORM_MEMORY_SIZE=8192,
                       TRUSTED_HOSTS=[parsed.hostname])
     with m.connect() as c:
+        c.execute('CREATE INDEX IF NOT EXISTS audit_attempt ON audit(attempt)')
+        c.execute('CREATE INDEX IF NOT EXISTS attempts_created ON attempts(created)')
+        c.execute('CREATE INDEX IF NOT EXISTS attempts_mac_time ON attempts(mac,created)')
+        c.execute('CREATE INDEX IF NOT EXISTS attempts_ip_time ON attempts(ip,created)')
         c.execute('CREATE TABLE IF NOT EXISTS login_limit(id INTEGER PRIMARY KEY, start REAL, count INTEGER)')
 
     def sign(mac, value):
@@ -136,7 +141,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
         with m.lock(), m.connect() as c:
             m.expire(c)
             devices = [dict(r) for r in c.execute('SELECT * FROM devices ORDER BY seen DESC LIMIT 500')]
-            attempts = c.execute('SELECT id,mac,ip,profile,state,created,expires,mode FROM attempts ORDER BY created DESC LIMIT 200').fetchall()
+            attempts = history(c)
             events = c.execute('''SELECT a.*, h.ip AS http_ip, h.method AS http_method,
                                   h.path AS http_path, h.status AS http_status, h.bytes AS http_bytes,
                                   h.target AS http_target, h.delivery AS http_delivery

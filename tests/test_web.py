@@ -71,6 +71,7 @@ class WebTests(Base):
         self.assertIn(MAC, text)
         self.assertIn('Confirm assignment', text)
         self.assertIn('Expires in 1 hour', text)
+        self.assertIn('value="900" selected>Expires in 15 minutes', text)
         self.assertIn('None — remove MAC symlink', text)
         self.assertNotIn('Review symlink change', text)
         self.assertNotIn('SECRET-CONFIG-PASSWORD', text)

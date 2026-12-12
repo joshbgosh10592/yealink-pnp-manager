@@ -103,7 +103,7 @@ To stop new responses, stop the listener; packets already sent cannot be withdra
 ## Assignment and authorization windows
 
 1. Choose a profile, check **Confirm assignment and symlink change**, and select **Assign profile**. In live/write-enabled mode this updates the MAC symlink and inventory together in one action. Choose **None** to remove only the approved MAC symlink and clear the assignment. In simulation mode neither inventory nor links change. The old separate apply step is removed in v0.3.4.
-2. Choose 1, 3, 5, 15, or 30 minutes, or 1 hour, then explicitly authorize this device once. The default remains 3 minutes.
+2. Choose 1, 3, 5, 15, or 30 minutes, or 1 hour, then explicitly authorize this device once. The default is 15 minutes.
 
 Longer windows allow more time for the next phone discovery; they never enable repeated provisioning. One attempt consumes the authorization, even if delivery fails. Cancel an unused authorization in Provisioning history. A restart interrupts pending attempts. The existing provisioning URL remains available independently of authorization.
 
@@ -116,3 +116,9 @@ The GUI reports directory permission failures, a read-only mount, or full storag
 An intent event (`assignment_change_requested`, or older `symlink_change_requested`) without a completion event does not prove success. Filesystem changes and SQLite cannot form a single atomic transaction: if storage fails after a link changes but before inventory commits, the interface says to refresh and review. Retry only after reviewing the current link. Provisioning still checks that the physical link matches inventory. Stop external config edits during an assignment change.
 
 **None** never deletes profile files, model symlinks, regular MAC files, paused files, or unsafe/unapproved links. It does not undo configuration already applied on a phone. It also leaves the phone's UniFi port mapping intact.
+
+## Reading provisioning history
+
+Each row shows the original authorization duration and elapsed time to the matching SIP discovery, measured from arming. The duration controls how long YPM waits for discovery. It does not limit HTTP downloads.
+
+History uses existing audit records, including older attempts. It matches GETs by source IP for five minutes from notify_sent, ending earlier at the next authorization for that phone or address. Conflicting known MACs are excluded. Matching is approximate because phones share a provisioning URL. No match means no matching evidence was recorded. Model CFG, device MAC CFG and XML requests appear separately. The filenames help identify stale directories. External logs can show a MAC file response without confirming the assigned profile. A completed response cannot confirm application on the phone. See the file request audit for every retry.
