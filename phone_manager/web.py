@@ -7,7 +7,7 @@ from pathlib import Path
 import secrets
 import time
 from urllib.parse import urlsplit
-from flask import Flask, abort, flash, g, redirect, render_template, request, session
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
 from werkzeug.exceptions import HTTPException
 from .core import ARM_WINDOWS, SafeError, from_env
@@ -16,6 +16,24 @@ from .environment import credentials as environment_credentials
 from .access_log import AccessLog, outcome
 from .history import history
 from . import inventory
+
+
+def log_page(key, total):
+    raw = request.args.get(key, '')
+    pages = max(1, (total + 19) // 20)
+    number = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 12 else 1
+    number = min(max(number, 1), pages)
+    all_rows = raw == 'all'
+    return dict(key=key, total=total, number=number, pages=pages, all_rows=all_rows,
+                limit=-1 if all_rows else 20, offset=0 if all_rows else (number - 1) * 20)
+
+
+def phone_order(phone, sort):
+    name = phone['name'] or phone['unifi_name'] or ''
+    ext = phone['extension']
+    name_key = (not name, name.casefold())
+    ext_key = (not ext, int(ext or 0))
+    return (name_key, ext_key, phone['mac']) if sort == 'name' else (ext_key, name_key, phone['mac'])
 
 
 def create_app(manager=None, credentials=None, origin=None, poe=None):
@@ -145,18 +163,40 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
         audit_http_only = request.args.get("audit") == "http"
         with m.lock(), m.connect() as c:
             m.expire(c)
-            devices = inventory.devices(c)
-            attempts = history(c)
+            c.execute("UPDATE poe_actions SET state='expired' WHERE state='preview' AND expires<=?", (time.time(),))
+        sort = 'name' if request.args.get('sort') == 'name' else 'extension'
+        # Keep long read-only history queries outside the SIP listener's lock.
+        with m.connect() as c:
+            c.execute('BEGIN')
+            devices = sorted(inventory.devices(c), key=lambda d: phone_order(d, sort))
+            attempts_page = log_page('attempts', c.execute('SELECT count(*) FROM attempts').fetchone()[0])
+            poe_page = log_page('poe', c.execute('SELECT count(*) FROM poe_actions').fetchone()[0])
+            count_sql = 'SELECT count(*) FROM http_requests' if audit_http_only else 'SELECT count(*) FROM audit'
+            logs_page = log_page('logs', c.execute(count_sql).fetchone()[0])
+            attempts = history(c, attempts_page['limit'], attempts_page['offset'])
             events = c.execute('''SELECT a.*, h.ip AS http_ip, h.method AS http_method,
                                   h.path AS http_path, h.status AS http_status, h.bytes AS http_bytes,
                                   h.target AS http_target, h.delivery AS http_delivery
                                   FROM audit a LEFT JOIN http_requests h ON h.audit_id=a.id
                                   WHERE (?=0 OR h.audit_id IS NOT NULL)
-                                  ORDER BY a.at DESC, a.id DESC LIMIT 200''', (int(audit_http_only),)).fetchall()
+                                  ORDER BY a.at DESC, a.id DESC LIMIT ? OFFSET ?''',
+                               (int(audit_http_only), logs_page['limit'], logs_page['offset'])).fetchall()
             health = c.execute('SELECT * FROM health WHERE id=1').fetchone()
             http_health = c.execute('SELECT * FROM provision_http_health WHERE id=1').fetchone()
-            c.execute("UPDATE poe_actions SET state='expired' WHERE state='preview' AND expires<=?", (time.time(),))
-            poe_history = c.execute('SELECT mac,label,device,port,mode,state,created FROM poe_actions ORDER BY created DESC LIMIT 50').fetchall()
+            poe_history = c.execute('''SELECT mac,label,device,port,mode,state,created FROM poe_actions
+                                       ORDER BY created DESC,id DESC LIMIT ? OFFSET ?''',
+                                    (poe_page['limit'], poe_page['offset'])).fetchall()
+
+        state = {p['key']: 'all' if p['all_rows'] else p['number']
+                 for p in (attempts_page, poe_page, logs_page) if p['all_rows'] or p['number'] > 1}
+        if sort == 'name':
+            state['sort'] = sort
+        if audit_http_only:
+            state['audit'] = 'http'
+
+        def dashboard(anchor, **changes):
+            return url_for('index', _anchor=anchor, **{**state, **changes})
+
         assigned_ports = poe.assigned_ports()
         for d in devices:
             if d['port'] is None:
@@ -175,7 +215,9 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                 profiles.append((name, True))
             except SafeError:
                 profiles.append((name, False))
-        return render_template('index.html', management_secure=secure, devices=devices, attempts=attempts, events=events,
+        return render_template('index.html', dashboard=dashboard, sort=sort,
+                               attempts_page=attempts_page, poe_page=poe_page, logs_page=logs_page,
+                               management_secure=secure, devices=devices, attempts=attempts, events=events,
                                access_status=access_status, audit_http_only=audit_http_only,
                                builtin_http=http_health and http_health["enabled"],
                                builtin_http_healthy=http_health and time.time() - http_health["beat"] < 10,

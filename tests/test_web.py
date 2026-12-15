@@ -199,3 +199,47 @@ class WebTests(Base):
         client['ipAddress'] = '192.0.2.123'
         with self.assertRaises(SafeError):
             inventory.save(self.m, poe, MAC, dict(action='lookup'))
+
+    def test_collapsed_phone_order(self):
+        self.login()
+        with self.m.connect() as c:
+            for mac, name, ext in [(MAC, 'Ann', '101'), ('020000000002','Zoe','9'), ('020000000003','Ben',None)]:
+                c.execute("INSERT OR IGNORE INTO devices(mac,ip,port,seen) VALUES(?,?,5059,1)", (mac,ADDR[0]))
+                c.execute("INSERT INTO phone_labels(mac,name,extension) VALUES(?,?,?)", (mac,name,ext))
+            c.execute("UPDATE devices SET profile='staff' WHERE mac=?", (MAC,))
+        html = self.get().get_data(as_text=True)
+        cards = re.findall(r'<article class="phone"><details>\s*<summary>(.*?)</summary>', html, re.S)
+        self.assertEqual(len(cards), 3)
+        self.assertIn('Zoe · Ext. 9', cards[0])
+        self.assertIn('Ann · Ext. 101', cards[1])
+        self.assertIn('Profile staff', cards[1])
+        self.assertIn(MAC, cards[1])
+        self.assertIn('Ben', cards[2])
+        html = self.get('/?sort=name').get_data(as_text=True)
+        self.assertLess(html.index('Ann'), html.index('Ben'))
+        self.assertLess(html.index('Ben'), html.index('Zoe'))
+
+    def test_independent_history_pages(self):
+        self.login()
+        with self.m.connect() as c:
+            for i in range(205):
+                token = str(i).zfill(3)
+                c.execute("INSERT INTO audit(at,actor,event) VALUES(1,'admin',?)", ('audit'+token,))
+                c.execute("""INSERT INTO attempts(id,mac,ip,profile,target,state,created,expires,mode)
+                    VALUES(?,?,?,?,'staff.cfg','expired',1,901,'live')""", (token, MAC, ADDR[0], 'profile'+token))
+                c.execute("""INSERT INTO poe_actions VALUES(?,?,?,'site','switch',1,?,'rev','live',1,2,NULL,'expired')""",
+                          (token, MAC, ADDR[0], 'port'+token))
+        first = self.get().get_data(as_text=True)
+        for label in ('port','profile','audit'):
+            self.assertIn(label+'204', first)
+            self.assertNotIn(label+'184', first)
+        page = self.get('/?attempts=2&poe=all&logs=all&sort=name').get_data(as_text=True)
+        self.assertIn('profile184', page)
+        self.assertNotIn('profile204', page)
+        self.assertIn('port000', page)
+        self.assertIn('audit000', page)
+        self.assertIn('attempts=3&amp;poe=all&amp;logs=all&amp;sort=name#attempts', page)
+        page = self.get('/?attempts=all&logs=all&audit=http&poe=999999').get_data(as_text=True)
+        self.assertIn('profile000', page)
+        self.assertNotIn('audit204', page)
+        self.assertIn('port000', page)

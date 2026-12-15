@@ -9,9 +9,10 @@ def elapsed(seconds):
     return f'{minutes}m {seconds}s' if minutes else f'{seconds}s'
 
 
-def history(c):
+def history(c, limit=20, offset=0):
     attempts = c.execute('''SELECT id,mac,ip,profile,target,state,created,expires,mode
-                            FROM attempts ORDER BY created DESC LIMIT 200''').fetchall()
+                            FROM attempts ORDER BY created DESC,id DESC LIMIT ? OFFSET ?''',
+                         (limit, offset)).fetchall()
     result = []
     for row in attempts:
         a = dict(row)
