@@ -54,6 +54,13 @@ def devices(c):
         WHERE NOT EXISTS(SELECT 1 FROM devices s WHERE s.mac=h.mac)
         ) d LEFT JOIN phone_labels l ON l.mac=d.mac ORDER BY d.seen DESC LIMIT 500""")]
     for d in phones:
+        # Link only to a literal voice-network address, never an arbitrary URL.
+        try:
+            ip = ipaddress.IPv4Address(d['ip'])
+            if ip in VOICE_NETWORK and ip not in (VOICE_NETWORK.network_address, VOICE_NETWORK.broadcast_address):
+                d['web_ip'] = str(ip)
+        except ValueError:
+            pass
         if d['port'] is None:
             # A model file is a hint only. Never treat a filename as SIP identity.
             hint = c.execute("""SELECT 1 FROM audit a JOIN http_requests h ON h.audit_id=a.id

@@ -166,6 +166,7 @@ class WebTests(Base):
                           (str(event.lastrowid), event.lastrowid, ip, path, status))
         page = self.get().get_data(as_text=True)
         self.assertIn('MP54 E2 (inferred)', page)
+        self.assertIn(f'href="https://{ip}/"', page)
         self.assertIn('HTTP only', page)
         self.assertNotIn('/device/'+mac, page)
         self.assertNotIn('/inventory/020000000003', page)
@@ -274,3 +275,13 @@ class WebTests(Base):
         self.assertIn('discovery_ip_mismatch', page)
         self.assertIn('Authorization is for '+ADDR[0], page)
         self.assertFalse(self.sent)
+
+    def test_phone_ui_links(self):
+        self.login()
+        page = self.get().get_data(as_text=True)
+        for scheme in ('https', 'http'):
+            self.assertIn(f'href="{scheme}://{ADDR[0]}/" target="_blank" rel="noopener noreferrer"', page)
+        for invalid in ('192.0.2.1@invalid.example', '198.51.100.3'):
+            with self.m.connect() as c:
+                c.execute('UPDATE devices SET ip=? WHERE mac=?', (invalid, MAC))
+            self.assertNotIn('Open phone web UI', self.get().get_data(as_text=True))

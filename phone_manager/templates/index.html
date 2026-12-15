@@ -31,6 +31,10 @@
 <code>{{ d.mac }}</code>{% if not d.port %}<small>HTTP only</small>{% endif %}</summary>
 <div class="phone-body">
 <p>{% if d.name or d.unifi_name %}{{ d.model or 'Unknown model' }} · {% endif %}{{ d.ip }}{% if d.port %}:{{ d.port }} · Firmware {{ d.firmware or 'unknown' }}{% endif %} · Last {{ 'SIP discovery' if d.port else 'file request' }} {{ stamp(d.seen) }}</p>
+{% if d.web_ip %}
+<p><a href="https://{{ d.web_ip }}/" target="_blank" rel="noopener noreferrer">Open phone web UI ↗</a>
+ · <a href="http://{{ d.web_ip }}/" target="_blank" rel="noopener noreferrer">HTTP (unencrypted) ↗</a></p>
+{% endif %}
 {% set cfg = d.latest_cfg %}
 <p><strong>Latest request for {{ d.mac }}.cfg</strong>
 {% if cfg %} · {{ stamp(cfg.at) }} · {{ cfg.ip }} · HTTP {{ cfg.status }} · {{ http_outcome('GET', cfg.status, cfg.actor, cfg.delivery) }}

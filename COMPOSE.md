@@ -15,6 +15,7 @@ Use [compose.yaml](compose.yaml) with a v0.3.0-or-later image. Paste it into Por
 | `VOICE_CIDR` | Voice IPv4 subnet |
 | `PROFILES_JSON` | JSON object mapping profile names to existing relative `.cfg` targets |
 | `DRY_RUN` | `true` for passive/simulation; `false` permits explicitly armed SIP responses |
+| `DISPLAY_TIMEZONE` | Examples use `"America/New_York"`. Leave empty or omit for [automatic browser time](#dashboard-time-zone). |
 | `PUBLIC_ORIGIN` | HTTPS management origin, without a trailing `/` |
 | `ADMIN_USERNAME` | Login name; defaults to `admin` |
 | `ADMIN_PASSWORD` | Your password, 8–256 characters; replace the shipped placeholder |
@@ -133,6 +134,6 @@ All configured profiles from `PROFILES_JSON` are listed; missing/unsafe targets 
 
 ## Dashboard time zone
 
-By default each browser displays timestamps in its local time zone, including daylight saving changes. Hover over a converted time to see UTC. Without browser time zone support or JavaScript the default is UTC.
+Both example stacks set Eastern time for everyone. To detect the viewing browser's local time zone dynamically, remove `DISPLAY_TIMEZONE` or use `DISPLAY_TIMEZONE: ""` under `phone-manager.environment`. Both modes account for daylight saving changes. Hover over a converted time to see UTC. Without browser time zone support or JavaScript the default is UTC.
 
 To display the same time zone for all administrators, add `DISPLAY_TIMEZONE: "America/New_York"` under `phone-manager.environment`. Use an IANA zone name. Invalid values stop the web service at startup. This affects dashboard times only. The listener, stored timestamps and authorization deadlines are unchanged.
