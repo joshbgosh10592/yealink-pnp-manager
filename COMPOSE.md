@@ -130,3 +130,9 @@ sudo setfacl -m u:10001:rwx /your/existing/Yealink
 Replace the example path with the actual host directory bound to `/config`. This grants access to that directory only; do not recursively chown/chmod all existing phone files or run the app as root to work around it. Parent/nested target directories must remain traversable. If `setfacl` is unavailable or the filesystem does not support ACLs, have the host administrator choose an appropriate shared-group/directory permission instead.
 
 All configured profiles from `PROFILES_JSON` are listed; missing/unsafe targets are marked unavailable. Assigning a profile now applies the MAC symlink in the same confirmed action (v0.3.4+). **None** clears the assignment and removes only its approved MAC symlink. With `DRY_RUN=true` or `ALLOW_SYMLINK_WRITES=false`, the button explicitly simulates and changes neither inventory nor symlinks.
+
+## Dashboard time zone
+
+By default each browser displays timestamps in its local time zone, including daylight saving changes. Hover over a converted time to see UTC. Without browser time zone support or JavaScript the default is UTC.
+
+To display the same time zone for all administrators, add `DISPLAY_TIMEZONE: "America/New_York"` under `phone-manager.environment`. Use an IANA zone name. Invalid values stop the web service at startup. This affects dashboard times only. The listener, stored timestamps and authorization deadlines are unchanged.

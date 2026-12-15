@@ -29,6 +29,7 @@ services:
     tmpfs: ["/tmp:size=16m,mode=1777"]
     environment:
       <<: *phone-settings
+      DISPLAY_TIMEZONE: ""  # Browser local time, or pin to America/New_York
       PUBLIC_ORIGIN: "https://phones.example.invalid"
       ALLOW_HTTP_MANAGEMENT: "false"  # Explicit opt-in for direct LAN HTTP only.
       ADMIN_USERNAME: "admin"

@@ -25,6 +25,12 @@ class SafeError(Exception):
     """Only fixed, non-sensitive messages may be passed to this exception."""
 
 
+class DiscoveryError(SafeError):
+    def __init__(self, audit_code, message):
+        super().__init__(message)
+        self.audit_code = audit_code
+
+
 class Manager:
     def __init__(self, data, root, profiles, dry_run=True, writes=False):
         self.data, self.root = Path(data), Path(root).resolve(strict=True)
@@ -220,8 +226,10 @@ class Manager:
         with self.lock(), self.connect() as c:
             self.expire(c)
             d = c.execute('SELECT * FROM devices WHERE mac=?', (mac,)).fetchone()
-            if not d or d['ip'] != expected_ip or time.time() - d['seen'] > 900:
-                raise SafeError('A discovery within 15 minutes and the reviewed IP are required.')
+            if not d or d['ip'] != expected_ip:
+                raise DiscoveryError('arm_rejected_ip_changed', 'Refresh and review the current SIP address before arming.')
+            if time.time() - d['seen'] > 900:
+                raise DiscoveryError('arm_rejected_stale_discovery', 'A SIP discovery within 15 minutes is required. No attempt was armed.')
             if expected_profile is not None and d['profile'] != expected_profile:
                 raise SafeError('Profile changed since review. Refresh before arming.')
             target = self.target(d['profile'])

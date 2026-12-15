@@ -89,7 +89,7 @@ class Listener:
         with self.m.lock():
             with self.m.connect() as c:
                 self.m.expire(c)
-                exists = c.execute('SELECT 1 FROM devices WHERE mac=?', (mac,)).fetchone()
+                exists = c.execute('SELECT ip FROM devices WHERE mac=?', (mac,)).fetchone()
                 if not exists and c.execute('SELECT count(*) FROM devices').fetchone()[0] >= 2000:
                     return
                 c.execute('''INSERT INTO devices(mac,ip,port,model,firmware,seen) VALUES(?,?,?,?,?,?)
@@ -98,7 +98,13 @@ class Listener:
                           (mac, addr[0], addr[1], model, fw, time.time()))
                 if not exists:
                     self.m.event(c, 'listener', 'discovered', mac)
-                a = c.execute("SELECT * FROM attempts WHERE mac=? AND ip=? AND state='armed'", (mac, addr[0])).fetchone()
+                elif exists['ip'] != addr[0]:
+                    self.m.event(c, 'listener', 'sip_ip_changed', mac)
+                a = c.execute("SELECT * FROM attempts WHERE mac=? AND state='armed'", (mac,)).fetchone()
+                if a and a['ip'] != addr[0]:
+                    if not c.execute("SELECT 1 FROM audit WHERE attempt=? AND event='discovery_ip_mismatch'", (a['id'],)).fetchone():
+                        self.m.event(c, 'listener', 'discovery_ip_mismatch', mac, a['id'], a['profile'])
+                    return
                 if not a:
                     return
                 try:

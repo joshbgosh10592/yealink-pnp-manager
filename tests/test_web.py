@@ -1,6 +1,6 @@
 import re
 import time
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from phone_manager import inventory
 from phone_manager.core import SafeError
 from werkzeug.security import generate_password_hash
@@ -243,3 +243,34 @@ class WebTests(Base):
         self.assertIn('profile000', page)
         self.assertNotIn('audit204', page)
         self.assertIn('port000', page)
+
+    def test_browser_clock_and_pinned_timezone(self):
+        self.login()
+        page = self.get().get_data(as_text=True)
+        self.assertIn('/static/clock.js', page)
+        self.assertIn('<time data-epoch=', page)
+        with patch.dict('os.environ', DISPLAY_TIMEZONE='America/New_York'):
+            app = create_app(self.m, {'username':'admin', 'password_hash':'pbkdf2:sha256:test',
+                                      'session_key':'a'*96}, self.origin)
+            fmt = app.jinja_env.filters['display_time']
+            self.assertEqual(fmt(0), '1969-12-31 19:00:00 EST')
+            self.assertEqual(fmt(1593561600), '2020-06-30 20:00:00 EDT')
+
+    def test_stale_rejection_and_armed_ip_change(self):
+        self.login()
+        self.ready()
+        with self.m.connect() as c:
+            c.execute('UPDATE devices SET seen=0')
+        self.post(f'/device/{MAC}/arm', dict(confirm='yes', ttl='900', ip=ADDR[0],
+                  reviewed_profile='staff', csrf=self.csrf()))
+        page = self.get().get_data(as_text=True)
+        self.assertIn('arm_rejected_stale_discovery', page)
+        self.assertIn('Not armed.', page)
+        self.listener.handle(subscribe(), ADDR)
+        self.arm()
+        self.assertIn('Armed · staff / live', self.get().get_data(as_text=True))
+        self.listener.handle(subscribe(), ('192.0.2.104',5059))
+        page = self.get().get_data(as_text=True)
+        self.assertIn('discovery_ip_mismatch', page)
+        self.assertIn('Authorization is for '+ADDR[0], page)
+        self.assertFalse(self.sent)

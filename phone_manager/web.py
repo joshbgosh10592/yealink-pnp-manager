@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import secrets
 import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import urlsplit
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash
@@ -53,6 +54,12 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
     poe = poe or PoE(m)
     access_log = AccessLog(m, os.environ.get("PROVISION_LOG_DIR", ""))
     app = Flask(__name__)
+    zone_name = os.environ.get('DISPLAY_TIMEZONE', '').strip()
+    try:
+        zone = ZoneInfo(zone_name) if zone_name else datetime.timezone.utc
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError('DISPLAY_TIMEZONE requires an IANA time zone such as America/New_York') from None
+    app.jinja_env.globals['display_zone'] = zone_name
     version_file = Path(__file__).with_name('VERSION')
     app.jinja_env.globals['app_version'] = version_file.read_text().strip() if version_file.is_file() else 'dev'
     app.jinja_env.globals["http_outcome"] = outcome
@@ -64,6 +71,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                       TRUSTED_HOSTS=[parsed.hostname])
     with m.connect() as c:
         inventory.initialize(c)
+        c.execute("CREATE INDEX IF NOT EXISTS http_filename ON http_requests(lower(path), audit_id DESC)")
         c.execute('CREATE INDEX IF NOT EXISTS audit_attempt ON audit(attempt)')
         c.execute('CREATE INDEX IF NOT EXISTS attempts_created ON attempts(created)')
         c.execute('CREATE INDEX IF NOT EXISTS attempts_mac_time ON attempts(mac,created)')
@@ -100,7 +108,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
     def headers(response):
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
                                  'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
-                                 'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
+                                 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
         return response
 
     @app.errorhandler(Exception)
@@ -169,6 +177,16 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
         with m.connect() as c:
             c.execute('BEGIN')
             devices = sorted(inventory.devices(c), key=lambda d: phone_order(d, sort))
+            prefix = access_log.origin.path or '/'
+            armed = {row['mac']: row for row in c.execute(
+                "SELECT mac,ip,profile,expires,mode FROM attempts WHERE state='armed' AND expires>?", (time.time(),))}
+            for d in devices:
+                d['authorization'] = armed.get(d['mac'])
+                d['fresh'] = time.time() - d['seen'] <= 900
+                d['latest_cfg'] = c.execute("""SELECT a.at,h.ip,h.status,h.target,h.delivery,h.bytes,a.actor
+                    FROM http_requests h JOIN audit a ON a.id=h.audit_id
+                    WHERE lower(h.path)=? AND h.method='GET' ORDER BY a.at DESC,a.id DESC LIMIT 1""",
+                    (prefix.lower() + d['mac'] + '.cfg',)).fetchone()
             attempts_page = log_page('attempts', c.execute('SELECT count(*) FROM attempts').fetchone()[0])
             poe_page = log_page('poe', c.execute('SELECT count(*) FROM poe_actions').fetchone()[0])
             count_sql = 'SELECT count(*) FROM http_requests' if audit_http_only else 'SELECT count(*) FROM audit'
@@ -259,7 +277,15 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                     ttl = int(request.form.get('ttl', ''))
                 except ValueError:
                     raise SafeError('Invalid expiry.') from None
-                m.arm(mac, request.form.get('ip'), ttl, request.form.get('reviewed_profile', ''))
+                try:
+                    m.arm(mac, request.form.get('ip'), ttl, request.form.get('reviewed_profile', ''))
+                except SafeError as exc:
+                    with m.connect() as c:
+                        device_row = c.execute('SELECT profile FROM devices WHERE mac=?', (mac,)).fetchone()
+                        if device_row:
+                            m.event(c, 'admin', getattr(exc, 'audit_code', 'arm_rejected'), mac,
+                                    profile=device_row['profile'])
+                    raise
             else:
                 abort(404)
             if action == 'arm':
@@ -311,8 +337,8 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             flash(str(e))
         return redirect('/')
 
-    @app.template_filter('utc')
-    def utc(value):
-        return datetime.datetime.fromtimestamp(value, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+    @app.template_filter('display_time')
+    def display_time(value):
+        return datetime.datetime.fromtimestamp(value, zone).strftime('%Y-%m-%d %H:%M:%S %Z')
 
     return app

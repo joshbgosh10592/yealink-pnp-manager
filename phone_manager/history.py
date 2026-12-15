@@ -24,6 +24,8 @@ def history(c, limit=20, offset=0):
                                           'blocked_mode_changed') if k in events), None)
         a['wait'] = elapsed(found - a['created']) if found else (
             'Waiting' if a['state'] == 'armed' else 'No discovery recorded')
+        if found is None and 'discovery_ip_mismatch' in events:
+            a['wait'] = 'Discovery from a different IP. Verify the address before rearming.'
         a['files'] = {}
         start = events.get('notify_sent')
         if start is None or a['mode'] != 'live':
