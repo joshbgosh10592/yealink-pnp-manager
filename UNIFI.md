@@ -123,3 +123,9 @@ File configuration remains supported when the corresponding environment values a
 
 - [Ubiquiti: getting started with the official API](https://help.ui.com/hc/en-us/articles/30076656117655-Getting-Started-with-the-Official-UniFi-API) directs users to the Network Integrations page for local, version-specific documentation.
 - [Network 11.1.61 specification](https://developer.ui.com/network/v11.1.61/openapi.json): local base `/proxy/network/integration`; power-cycle action `POST /v1/sites/{siteId}/devices/{deviceId}/interfaces/ports/{portIdx}/actions` with `{"action":"POWER_CYCLE"}` and an `X-API-Key` header.
+
+## Phone names
+
+Choose **Edit name and extension → Fetch name from UniFi**. This read-only lookup uses the mapped site, configured site or single available site. It needs one connected client matching both the MAC and recorded IP. The returned name is saved locally. Clear the manual name and save to display the UniFi name. Fetch again to refresh it after a rename.
+
+An extension is entered manually because the connected client data has no reliable Teams extension field. The lookup never changes the extension or requires enabling power cycling.

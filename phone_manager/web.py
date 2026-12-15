@@ -15,6 +15,7 @@ from .unifi import PoE
 from .environment import credentials as environment_credentials
 from .access_log import AccessLog, outcome
 from .history import history
+from . import inventory
 
 
 def create_app(manager=None, credentials=None, origin=None, poe=None):
@@ -44,6 +45,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                       MAX_CONTENT_LENGTH=8192, MAX_FORM_PARTS=16, MAX_FORM_MEMORY_SIZE=8192,
                       TRUSTED_HOSTS=[parsed.hostname])
     with m.connect() as c:
+        inventory.initialize(c)
         c.execute('CREATE INDEX IF NOT EXISTS audit_attempt ON audit(attempt)')
         c.execute('CREATE INDEX IF NOT EXISTS attempts_created ON attempts(created)')
         c.execute('CREATE INDEX IF NOT EXISTS attempts_mac_time ON attempts(mac,created)')
@@ -137,10 +139,13 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
     @app.get('/')
     def index():
         access_status = access_log.sync()
+        with m.connect() as c:
+            if inventory.refresh(c):
+                flash('More file history is available. Refresh to continue importing phones.')
         audit_http_only = request.args.get("audit") == "http"
         with m.lock(), m.connect() as c:
             m.expire(c)
-            devices = [dict(r) for r in c.execute('SELECT * FROM devices ORDER BY seen DESC LIMIT 500')]
+            devices = inventory.devices(c)
             attempts = history(c)
             events = c.execute('''SELECT a.*, h.ip AS http_ip, h.method AS http_method,
                                   h.path AS http_path, h.status AS http_status, h.bytes AS http_bytes,
@@ -154,6 +159,8 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             poe_history = c.execute('SELECT mac,label,device,port,mode,state,created FROM poe_actions ORDER BY created DESC LIMIT 50').fetchall()
         assigned_ports = poe.assigned_ports()
         for d in devices:
+            if d['port'] is None:
+                continue
             d['assigned_port'] = assigned_ports.get(d['mac'])
             try:
                 link = m.link_state(d['mac'])
@@ -175,6 +182,15 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                                profiles=profiles, dry=m.dry_run, writes=m.writes, arm_windows=ARM_WINDOWS, poe_history=poe_history,
                                healthy=health and time.time() - health['beat'] < 10,
                                listener_mode=health['mode'] if health else 'unknown')
+
+    @app.post('/inventory/<mac>')
+    def details(mac):
+        try:
+            inventory.save(m, poe, mac, request.form)
+            flash('UniFi name refreshed.' if request.form.get('action') == 'lookup' else 'Phone details saved.')
+        except SafeError as exc:
+            flash(str(exc))
+        return redirect('/')
 
     @app.post('/device/<mac>/<action>')
     def device(mac, action):

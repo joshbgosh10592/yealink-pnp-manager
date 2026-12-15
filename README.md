@@ -14,6 +14,12 @@ The built-in file server and standalone HTTP management require **v0.3.6 or late
 
 You need an existing external voice macvlan and approved phone configuration files. The standalone example creates its own management bridge and needs no Caddy installation. A reverse-proxy deployment uses your existing bridge and an ordinary HTTP upstream route; any suitable proxy can be used. See [PROVISIONING.md](PROVISIONING.md). Nothing changes DHCP, VLANs, Teams settings, or existing model/MAC symlinks during setup.
 
+## Phone inventory
+
+Open **Edit name and extension** on a phone card. Save a local name or fetch one from [UniFi](UNIFI.md). Enter up to 16 digits for an extension, including leading zeros. Both fields live in SQLite under the phone MAC and leave phone and Teams settings unchanged.
+
+The dashboard also checks existing audit history for successful voice-network requests for a MAC-specific .boot or .cfg file. Refresh again if prompted while importing large histories. **HTTP only** identifies an unverified filename match. A nearby model file request from the same IP can suggest an MP54 E2. Directory requests alone cannot identify a phone. Assignment, arming and PoE controls require SIP discovery. Later SIP discovery merges the card by MAC.
+
 ## Update
 
 With `:latest`, open the existing Portainer stack, choose **Update the stack**, and enable **Re-pull image and redeploy**. This is a manual update; running containers do not update themselves. A version tag can be used instead for a fixed release.

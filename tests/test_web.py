@@ -1,7 +1,11 @@
 import re
+import time
+from unittest.mock import Mock
+from phone_manager import inventory
+from phone_manager.core import SafeError
 from werkzeug.security import generate_password_hash
 from phone_manager.web import create_app
-from tests.test_manager import Base, MAC, ADDR
+from tests.test_manager import Base, MAC, ADDR, subscribe
 
 
 class WebTests(Base):
@@ -149,3 +153,49 @@ class WebTests(Base):
         self.assertNotIn('PRIVATE-DETAIL', page)
         with self.m.connect() as c:
             self.assertIsNone(c.execute('SELECT profile FROM devices').fetchone()[0])
+
+    def test_http_inventory_then_sip(self):
+        self.login()
+        mac, ip = '020000000002', '192.0.2.101'
+        with self.m.connect() as c:
+            for path, status in [('/'+mac+'.boot', 200), ('/y000000000177.cfg', 200),
+                                 ('/020000000003.cfg', 404), ('/directories/staff.xml', 200)]:
+                event = c.execute("INSERT INTO audit(at,actor,event) VALUES(?, 'listener_http','http_request')", (time.time(),))
+                c.execute("""INSERT INTO http_requests(digest,audit_id,ip,method,path,status,bytes,delivery)
+                             VALUES(?,?,?,'GET',?,?,99,'complete')""",
+                          (str(event.lastrowid), event.lastrowid, ip, path, status))
+        page = self.get().get_data(as_text=True)
+        self.assertIn('MP54 E2 (inferred)', page)
+        self.assertIn('HTTP only', page)
+        self.assertNotIn('/device/'+mac, page)
+        self.assertNotIn('/inventory/020000000003', page)
+        with self.m.connect() as c:
+            self.assertIsNone(c.execute('SELECT * FROM devices WHERE mac=?', (mac,)).fetchone())
+        url = '/inventory/'+mac
+        data = dict(action='save', name='Hall <West>', extension='0012')
+        self.assertEqual(self.post(url, data).status_code, 403)
+        data['csrf'] = self.csrf()
+        self.assertEqual(self.post(url, data).status_code, 302)
+        self.post(url, dict(data, extension='12X'))
+        self.assertIn('Hall &lt;West&gt; · Ext. 0012', self.get().get_data(as_text=True))
+        self.listener.handle(subscribe(mac).replace(b'SIP-T46S', b'MP54 E2'), (ip, 5059))
+        page = self.get().get_data(as_text=True)
+        self.assertNotIn('HTTP only', page)
+        self.assertIn('MP54 E2 · '+ip, page)
+        self.assertEqual(page.count('Hall &lt;West&gt; · Ext. 0012'), 1)
+        self.assertFalse(self.sent)
+
+    def test_unifi_name_override(self):
+        self.login()
+        poe = Mock()
+        poe.settings.return_value = {'site_id':'11111111-1111-4111-8111-111111111111'}
+        client = {'macAddress':MAC, 'ipAddress':ADDR[0], 'name':'Lobby'}
+        poe.api_factory.return_value.request.return_value = {'totalCount':1, 'data':[client]}
+        inventory.save(self.m, poe, MAC, dict(action='save', name='Desk', extension='007'))
+        inventory.save(self.m, poe, MAC, dict(action='lookup'))
+        self.assertIn('Desk · Ext. 007', self.get().get_data(as_text=True))
+        inventory.save(self.m, poe, MAC, dict(action='save', name='', extension='007'))
+        self.assertIn('Lobby · Ext. 007', self.get().get_data(as_text=True))
+        client['ipAddress'] = '192.0.2.123'
+        with self.assertRaises(SafeError):
+            inventory.save(self.m, poe, MAC, dict(action='lookup'))

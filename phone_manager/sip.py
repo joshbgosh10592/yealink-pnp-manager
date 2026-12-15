@@ -53,7 +53,7 @@ def discovery(data, addr):
         return None
     # Persist only recognized metadata, never arbitrary User-Agent text.
     ua = h.get('user-agent', '')
-    model = re.search(r'\b(?:SIP-)?(T[0-9]{2}[A-Z]{0,2}|W[0-9]{2}[A-Z]?)\b', ua)
+    model = re.search(r'\b(?:SIP-)?(MP[0-9]{2}(?:[ -]?E2)?|T[0-9]{2}[A-Z]{0,2}|W[0-9]{2}[A-Z]?)\b', ua)
     fw = re.search(r'\b([0-9]{1,3}(?:\.[0-9]{1,3}){3})\b', ua)
     return m[1].lower(), h, model[1] if model else None, fw[1] if fw else None
 
