@@ -239,7 +239,7 @@ class SafetyTests(Base):
         self.assertEqual(self.state(aid), 'blocked_config_changed')
         self.assertFalse(self.sent)
 
-    def test_stale_discovery_and_listener_fail_closed(self):
+    def test_old_discovery_allows_arm_but_stale_listener_fails_closed(self):
         self.ready()
         with self.m.connect() as c:
             c.execute('UPDATE health SET beat=0')
@@ -248,8 +248,7 @@ class SafetyTests(Base):
         self.m.heartbeat()
         with self.m.connect() as c:
             c.execute('UPDATE devices SET seen=0')
-        with self.assertRaises(SafeError):
-            self.arm()
+        self.assertEqual(self.state(self.arm()), 'armed')
 
     def test_changed_reviewed_profile_refused(self):
         self.ready()

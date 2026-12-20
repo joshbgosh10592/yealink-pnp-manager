@@ -207,3 +207,90 @@ class PoETests(Base):
                                    {'data':[{'id':SWITCH,'name':'Second'}], 'totalCount':2}]
         self.assertEqual(len(inventory(api)), 2)
         self.assertIn('offset=1', api.request.call_args.args[0])
+
+    def test_combined_review_and_one_use(self):
+        self.ready()
+        with self.m.connect() as c:
+            c.execute('UPDATE devices SET seen=0')
+        plan = self.poe.plan('staff', 900, MAC)
+        aid = plan['items'][0]['id']
+        self.assertFalse(self.api.sent)
+        with self.assertRaises(SafeError):
+            self.poe.execute(aid)
+        def observe(path, body=None):
+            if body:
+                self.assertEqual(self.state_from_db(), 'armed')
+            return original(path, body)
+        original = self.api.request
+        self.api.request = observe
+        self.assertIn('accepted', self.poe.execute(aid, combined=True))
+        with self.assertRaises(SafeError):
+            self.poe.execute(aid, combined=True)
+        self.assertEqual(len(self.api.sent), 1)
+
+    def state_from_db(self):
+        with self.m.connect() as c:
+            return c.execute('SELECT state FROM attempts').fetchone()[0]
+
+    def test_profile_snapshot_and_blocked_recheck(self):
+        self.ready()
+        with self.m.connect() as c:
+            for mac, profile in [('020000000002','staff'),('020000000003','common-area')]:
+                c.execute("INSERT INTO devices(mac,ip,seen,port,profile) VALUES(?,?,0,5059,?)", (mac,ADDR[0],profile))
+        plan = self.poe.plan('staff', 900)
+        self.assertEqual([p['mac'] for p in plan['items']], [MAC,'020000000002'])
+        self.assertIn('error', plan['items'][1])
+        with self.m.connect() as c:
+            c.execute("UPDATE devices SET profile='common-area' WHERE mac=?", (MAC,))
+        with self.assertRaises(SafeError):
+            self.poe.execute(plan['items'][0]['id'], combined=True)
+        self.assertFalse(self.api.sent)
+
+    def test_combined_simulation_no_live_arm(self):
+        self.ready()
+        with patch.dict(os.environ, UNIFI_ALLOW_POWER_CYCLE='false'):
+            item = self.poe.plan('staff', 900)['items'][0]
+            self.assertIn('Simulation', self.poe.execute(item['id'], combined=True))
+        with self.m.connect() as c:
+            self.assertFalse(c.execute('SELECT * FROM attempts').fetchall())
+        self.assertFalse(self.api.sent)
+
+    def test_combined_web_confirm_and_origin(self):
+        self.ready()
+        origin = 'https://phones.example.test'
+        app = create_app(self.m, {'username':'admin','password_hash':'pbkdf2:sha256:test',
+                                  'session_key':'a'*96}, origin, self.poe)
+        client = app.test_client()
+        with client.session_transaction(base_url=origin) as session:
+            session.update(admin=True, csrf='test')
+        def post(route, **data):
+            return client.post('/restart/'+route, data=data, base_url=origin, headers={'Origin':origin})
+        self.assertEqual(post('review', profile='staff', ttl='900').status_code, 403)
+        plan = post('review', profile='staff', ttl='900', csrf='test').get_json()
+        aid = plan['items'][0]['id']
+        self.assertEqual(post('confirm', id=aid, csrf='test').status_code, 400)
+        self.api.device['state'] = 'OFFLINE'
+        self.assertEqual(post('confirm', id=aid, csrf='test', confirm='yes').status_code, 400)
+        self.assertFalse(self.api.sent)
+        with self.m.connect() as c:
+            self.assertFalse(c.execute('SELECT * FROM attempts').fetchall())
+
+    def test_group_arms_each_matching_phone_before_its_restart(self):
+        self.ready()
+        other = '020000000002'
+        with self.m.connect() as c:
+            c.execute("INSERT INTO devices(mac,ip,port,seen,profile) VALUES(?,?,5059,0,'staff')",
+                      (other,'192.0.2.105'))
+        (self.root / (other+'.cfg')).symlink_to('staff.cfg')
+        self.config['phones'][other] = dict(self.config['phones'][MAC], port=8)
+        second = FakeAPI()
+        second.client.update(macAddress=other, ipAddress='192.0.2.105')
+        second.device['interfaces']['ports'][0]['idx'] = 8
+        plan = self.poe.plan('staff', 900)
+        self.assertEqual(len(plan['items']), 2)
+        for item, api in zip(plan['items'], (self.api, second)):
+            self.poe.api_factory = lambda _, current=api: current
+            self.poe.execute(item['id'], combined=True)
+            self.assertEqual(len(api.sent), 1)
+        with self.m.connect() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM attempts WHERE state='armed'").fetchone()[0], 2)

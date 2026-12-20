@@ -48,6 +48,8 @@ class Manager:
         with self.connect() as c:
             c.executescript('''
                 PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS phone_labels(
+                  mac TEXT PRIMARY KEY, name TEXT, extension TEXT, unifi_name TEXT);
                 CREATE TABLE IF NOT EXISTS devices (
                   mac TEXT PRIMARY KEY, ip TEXT NOT NULL, port INTEGER NOT NULL,
                   model TEXT, firmware TEXT, seen REAL NOT NULL, profile TEXT);
@@ -220,7 +222,7 @@ class Manager:
                 raise SafeError('The link may have changed, but inventory could not be saved. Refresh and review the assignment before retrying.') from None
             return 'cleared' if profile is None else 'applied'
 
-    def arm(self, mac, expected_ip, ttl, expected_profile=None):
+    def arm(self, mac, expected_ip, ttl, expected_profile=None, *, check_only=False):
         if ttl not in dict(ARM_WINDOWS):
             raise SafeError('Choose a supported expiry.')
         with self.lock(), self.connect() as c:
@@ -228,8 +230,6 @@ class Manager:
             d = c.execute('SELECT * FROM devices WHERE mac=?', (mac,)).fetchone()
             if not d or d['ip'] != expected_ip:
                 raise DiscoveryError('arm_rejected_ip_changed', 'Refresh and review the current SIP address before arming.')
-            if time.time() - d['seen'] > 900:
-                raise DiscoveryError('arm_rejected_stale_discovery', 'A SIP discovery within 15 minutes is required. No attempt was armed.')
             if expected_profile is not None and d['profile'] != expected_profile:
                 raise SafeError('Profile changed since review. Refresh before arming.')
             target = self.target(d['profile'])
@@ -240,6 +240,10 @@ class Manager:
             mode = 'dry_run' if self.dry_run else 'live'
             if not health or time.time() - health['beat'] > 10 or health['mode'] != mode:
                 raise SafeError('Listener is unavailable or its mode differs from the web interface.')
+            if check_only:
+                if c.execute("SELECT 1 FROM attempts WHERE mac=? AND state IN ('armed','claimed','notify_sent')", (mac,)).fetchone():
+                    raise SafeError('This device already has an active attempt.')
+                return
             aid, now = uuid.uuid4().hex, time.time()
             try:
                 c.execute('INSERT INTO attempts(id,mac,ip,profile,target,state,created,expires,mode) VALUES(?,?,?,?,?,?,?,?,?)',

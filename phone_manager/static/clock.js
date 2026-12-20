@@ -1,5 +1,5 @@
 // Preserve the server's UTC fallback if the browser lacks time zone support.
-(() => {
+function localizeTimes() {
   if (!window.Intl) return;
   const clock = new Intl.DateTimeFormat("en-US", {
     year: "numeric", month: "2-digit", day: "2-digit", hourCycle: "h23",
@@ -11,8 +11,10 @@
     const date = new Date(Number(element.dataset.epoch) * 1000);
     if (!Number.isFinite(date.getTime())) continue;
     const p = Object.fromEntries(clock.formatToParts(date).map(part => [part.type, part.value]));
-    element.title = element.textContent;
+    if (!element.title) element.title = element.textContent;
     element.textContent = `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second} ${p.timeZoneName}`;
   }
   document.getElementById("display-zone").textContent = zone;
-})();
+}
+localizeTimes();
+document.addEventListener('ypm:update', localizeTimes);

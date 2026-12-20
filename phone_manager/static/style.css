@@ -14,3 +14,11 @@ summary{cursor:pointer}
 .phone>details[open]>summary,.phone>details>summary:hover{background:#edf6f6}
 .phone-body{padding:0 1.25rem 1.25rem}
 @media(max-width:800px){.phone>details>summary{grid-template-columns:auto 1fr;gap:.35rem .7rem}.phone>details>summary>*{grid-column:2}.phone small{justify-self:start}}
+
+.group{background:white;border:1px solid #bccfd2;border-radius:.7rem;padding:1rem}
+.group>summary,.actions summary{font-weight:600;color:#146072}
+.actions details,.combined,.review button,.phone button.secondary{margin:.75rem 0}
+.review:not(:empty),.feedback:not(:empty){border-left:4px solid #146072;background:#edf6f6;padding:.8rem 1rem;margin:1rem 0}
+.review li{padding:.45rem 0;overflow-wrap:anywhere}
+.review button.secondary{margin-left:1rem}
+.review .failed{color:#953516}

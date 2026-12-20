@@ -13,7 +13,7 @@ import time
 from urllib.parse import urlsplit, urlencode
 from urllib.request import Request, build_opener, HTTPSHandler, HTTPRedirectHandler, ProxyHandler
 from uuid import UUID
-from .core import MAC, SafeError
+from .core import ARM_WINDOWS, MAC, SafeError
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -188,6 +188,8 @@ class PoE:
                 created REAL NOT NULL, expires REAL NOT NULL, claimed REAL,
                 state TEXT NOT NULL)''')
 
+            c.execute('''CREATE TABLE IF NOT EXISTS restart_plans (
+                id TEXT PRIMARY KEY, profile TEXT NOT NULL, ttl INTEGER NOT NULL)''')
             c.execute('''CREATE TABLE IF NOT EXISTS poe_mappings (
                 controller TEXT NOT NULL, mac TEXT NOT NULL, site TEXT NOT NULL,
                 device TEXT NOT NULL, port INTEGER NOT NULL, version TEXT NOT NULL,
@@ -305,7 +307,7 @@ class PoE:
                     (self.controller(config), mac, site, device, port, secrets.token_hex(16)))
             except sqlite3.IntegrityError:
                 raise SafeError('This port is already assigned to another phone.') from None
-            c.execute("UPDATE poe_actions SET state='superseded' WHERE mac=? AND state='preview'", (mac,))
+            c.execute("UPDATE poe_actions SET state='superseded' WHERE mac=? AND state IN ('preview','combined_preview')", (mac,))
             self.m.event(c, 'admin', 'poe_mapping_saved', mac)
 
     def mapping_lock(self):
@@ -371,7 +373,7 @@ class PoE:
         target, now, aid = config['phones'][mac], time.time(), secrets.token_hex(24)
         with self.m.connect() as c:
             c.execute('BEGIN IMMEDIATE')
-            c.execute("UPDATE poe_actions SET state='superseded' WHERE mac=? AND state='preview'", (mac,))
+            c.execute("UPDATE poe_actions SET state='superseded' WHERE mac=? AND state IN ('preview','combined_preview')", (mac,))
             c.execute('INSERT INTO poe_actions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
                       (aid, mac, ip, config['site_id'], target['device_id'], target['port'], label,
                        self.revision(config), self.mode(), now, now + 120, None, 'preview'))
@@ -380,23 +382,64 @@ class PoE:
             result['verify_tls'] = tls_verification(config)
             return result
 
+    def plan(self, profile, ttl, mac=None):
+        """Snapshot every assigned SIP device, including those outside the dashboard limit."""
+        if profile not in self.m.profiles or ttl not in dict(ARM_WINDOWS):
+            raise SafeError('Choose a profile and a supported window.')
+        with self.m.connect() as c:
+            devices = c.execute("""SELECT d.mac,d.ip,coalesce(l.name,l.unifi_name,d.model) AS name,l.extension
+                FROM devices d LEFT JOIN phone_labels l ON l.mac=d.mac
+                WHERE d.profile=? AND (? IS NULL OR d.mac=?) ORDER BY d.mac""",
+                (profile, mac, mac)).fetchall()
+        if not devices:
+            raise SafeError('No SIP phones match this assignment. Refresh and check the saved profile.')
+        mode = self.mode()
+        items = []
+        with self.mapping_lock(), self.m.connect() as c:
+            ports = self.assigned_ports()
+            now = time.time()
+            for device in devices:
+                item = dict(device)
+                items.append(item)
+                key = item['mac']
+                try:
+                    config = self.settings(key)
+                    target = config['phones'].get(key)
+                    if not target:
+                        raise SafeError('No approved PoE port.')
+                    label = ports.get(key, {}).get('label') or target['device_id']
+                    aid = secrets.token_hex(24)
+                    c.execute("UPDATE poe_actions SET state='superseded' WHERE mac=? AND state IN ('preview','combined_preview')", (key,))
+                    c.execute('INSERT INTO poe_actions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                              (aid, key, item['ip'], config['site_id'], target['device_id'], target['port'],
+                               label, self.revision(config), mode, now, now+300, None, 'combined_preview'))
+                    c.execute('INSERT INTO restart_plans VALUES(?,?,?)', (aid, profile, ttl))
+                    self.m.event(c, 'admin', 'combined_preview', key, aid, profile)
+                    item.update(id=aid, switch=label, port=target['port'], verified=tls_verification(config))
+                except SafeError as exc:
+                    item['error'] = str(exc)
+        return dict(items=items, mode=mode, profile=profile, window=dict(ARM_WINDOWS)[ttl])
+
     def finish(self, row, state):
         with self.m.connect() as c:
             c.execute('UPDATE poe_actions SET state=? WHERE id=?', (state, row['id']))
             self.m.event(c, 'admin', 'poe_' + state, row['mac'], row['id'])
 
-    def execute(self, aid):
+    def execute(self, aid, *, combined=False):
         with self.mapping_lock():
-            return self._execute(aid)
+            return self._execute(aid, combined)
 
-    def _execute(self, aid):
+    def _execute(self, aid, combined):
         # Commit the one-use claim before any network I/O. A crash leaves an
         # indeterminate claim, never an automatic retry of a physical action.
         with self.m.connect() as c:
             c.execute('BEGIN IMMEDIATE')
             row = c.execute('SELECT * FROM poe_actions WHERE id=?', (aid,)).fetchone()
-            if not row or row['state'] != 'preview':
+            if not row or row['state'] != ('combined_preview' if combined else 'preview'):
                 raise SafeError('Preview already used or unavailable. Review the history.')
+            plan = c.execute('SELECT * FROM restart_plans WHERE id=?', (aid,)).fetchone() if combined else None
+            if combined and not plan:
+                raise SafeError('Missing combined authorization.')
             now = time.time()
             if row['expires'] <= now:
                 raise SafeError('Preview expired. Review the port again.')
@@ -415,6 +458,14 @@ class PoE:
         except Exception:
             self.finish(row, 'blocked')
             raise SafeError('Recheck failed or settings changed; no power-cycle command sent. Preview again.') from None
+        if combined:
+            try:
+                if time.time() >= row['expires']:
+                    raise SafeError('Review expired. Review the phones again.')
+                self.m.arm(row['mac'], ip, plan['ttl'], plan['profile'], check_only=row['mode']=='dry_run')
+            except SafeError as exc:
+                self.finish(row, 'blocked')
+                raise SafeError('No restart sent. ' + str(exc)) from None
         if row['mode'] == 'dry_run':
             self.finish(row, 'dry_run')
             return 'Simulation complete. No PoE command was sent.'
@@ -425,4 +476,6 @@ class PoE:
             self.finish(row, 'outcome_unknown')
             return 'UniFi command outcome is unknown. Check the phone and UniFi before any new attempt; no retry was sent.'
         self.finish(row, 'accepted')
+        if combined:
+            return 'Armed once. UniFi accepted the restart request. Check provisioning history for downloads.'
         return 'UniFi accepted the PoE request. This does not confirm that the phone restarted or applied provisioning.'

@@ -41,7 +41,13 @@ Return to the dashboard, choose **Review PoE restart**, verify the saved switch 
 
 When ready, set `UNIFI_ALLOW_POWER_CYCLE: "true"` on the web service and the shared `DRY_RUN: "false"` for both services, then update the stack. Create a new preview and separately confirm **Power-cycle this PoE port**. This interrupts any active phone call. Merely enabling the feature or saving a mapping never restarts a device.
 
-For provisioning, confirm the profile assignment (including its MAC symlink) and arm its one-shot window first, then confirm the PoE cycle. Symlink-write permission is independent; unarmed phones receive no SIP replies.
+## Combined provisioning and PoE
+
+Save a profile and port mapping first. Use **Review arm & restart** for one phone or **Arm & restart by profile** for every SIP phone assigned to the chosen profile, including devices beyond the dashboard display limit. HTTP-only sightings cannot be armed. Verify every direct port and IP. The UniFi API checks the switch and PoE state but cannot establish the exact physical connection.
+
+Confirm once within five minutes. Keep the browser tab open while it submits each phone in sequence. Each submission rechecks the mapping, live UniFi client, IP, switch, port, profile, symlink, listener and active attempts. Missing mappings are skipped. A failed check blocks that phone. An existing authorization should be cancelled or used with **Review PoE restart only**. Simulation sends no power command and creates no live authorization.
+
+A live submission arms the phone immediately before sending its command. An unknown command outcome may leave it armed. Check the histories and cancel unused attempts before retrying. No automatic retry occurs. Only the reviewed IP and MAC can receive the one-shot response. IP changes require a fresh review. The separate **Arm only** and restart-only controls remain available.
 
 ## Connection diagnostics
 

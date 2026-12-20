@@ -14,22 +14,33 @@
 {% macro stamp(value) -%}
 <time data-epoch="{{ value }}">{{ value|display_time }}</time>
 {%- endmacro %}
+{% macro windows() %}
+<select name="ttl" aria-label="Authorization expiry">{% for seconds, label in arm_windows %}<option value="{{ seconds }}" {{ 'selected' if seconds == 900 else '' }}>Expires in {{ label }}</option>{% endfor %}</select>
+{% endmacro %}
 {% block content %}
+<script defer src="{{ url_for('static', filename='dashboard.js') }}"></script>
 {% if not display_zone %}<script defer src="{{ url_for('static', filename='clock.js') }}"></script>{% endif %}
 <p>Time zone · <strong id="display-zone">{{ display_zone or 'UTC' }}</strong></p>
 {% if not management_secure %}<p><strong>Management uses unencrypted HTTP.</strong> Use only on a trusted LAN/VPN; HTTPS is recommended.</p>{% endif %}
 <div class="status"><strong>{{ 'PASSIVE / DRY RUN — no SIP replies or symlink writes' if dry else 'LIVE — replies only to explicitly armed devices' }}</strong><p>Listener: {{ 'available' if healthy else 'unavailable / stale' }} · {{ listener_mode }} · Symlink writes: {{ 'enabled' if writes and not dry else 'disabled' }}</p><form method="post" action="/logout">{{ csrf() }}<button class="secondary">Sign out</button></form></div>
 <nav><a href="#devices">Devices</a><a href="#profiles">Profiles</a><a href="#attempts">Provisioning</a><a href="#poe">UniFi PoE</a><a href="#logs">Audit log</a></nav>
+<details class="group" id="group"><summary>Arm &amp; restart by profile</summary>
+<p>Review all SIP phones assigned to a saved profile. Each phone gets one authorization before its PoE restart.</p>
+<form class="group-plan" method="post" action="/restart/review">{{ csrf() }}
+<select name="profile" aria-label="Assigned profile" required><option value="">Select profile</option>
+{% for name, ready in profiles %}<option value="{{ name }}" {{ 'disabled' if not ready else '' }}>{{ name }}</option>{% endfor %}</select>
+{{ windows() }} <button hidden class="combined-group">Review phones</button></form><div class="review" aria-live="polite"></div></details>
+<noscript>Enable JavaScript for combined restarts and profile actions. Individual controls remain available below.</noscript>
 <h2 id="devices">Discovered devices</h2><p>Inventory shows the latest 500 phones seen by SIP or inferred from file requests. Verify MAC and IP before acting.</p>
 <nav class="pager" aria-label="Sort phones">Sort by
 {% for key, label in [('extension','Extension'), ('name','Name')] %}
 {% if key == sort %}<strong aria-current="true">{{ label }}</strong>{% else %}<a href="{{ dashboard('devices', sort=key) }}">{{ label }}</a>{% endif %}
 {% endfor %}</nav>
-{% for d in devices %}<article class="phone"><details>
+{% for d in devices %}<article class="phone" data-mac="{{ d.mac }}"><details>
 <summary><strong>{{ d.name or d.unifi_name or d.model or 'Unnamed phone' }} · Ext. {{ d.extension or '—' }}</strong>
 <span>Profile {{ d.profile or ('None' if d.port else 'unknown') }}</span>
 <code>{{ d.mac }}</code>{% if not d.port %}<small>HTTP only</small>{% endif %}</summary>
-<div class="phone-body">
+<div class="phone-body"><div class="feedback" role="status"></div>
 <p>{% if d.name or d.unifi_name %}{{ d.model or 'Unknown model' }} · {% endif %}{{ d.ip }}{% if d.port %}:{{ d.port }} · Firmware {{ d.firmware or 'unknown' }}{% endif %} · Last {{ 'SIP discovery' if d.port else 'file request' }} {{ stamp(d.seen) }}</p>
 {% if d.web_ip %}
 <p><a href="https://{{ d.web_ip }}/" target="_blank" rel="noopener noreferrer">Open phone web UI ↗</a>
@@ -53,21 +64,32 @@
 {% else %}
 <p>Assigned profile: <strong>{{ d.profile or 'None' }}</strong> · {{ d.link }}</p>
 <p>Assigned Port: <strong>{% if d.assigned_port %}{{ d.assigned_port.label or ("Switch " ~ d.assigned_port.device) }} Port {{ d.assigned_port.port }}{% else %}Not assigned{% endif %}</strong>{% if d.assigned_port and not d.assigned_port.label %} · <a href="/unifi/{{ d.mac }}/setup">Load switch name</a>{% endif %}</p>
-<div class="actions"><form method="post" action="/device/{{ d.mac }}/assign">{{ csrf() }}<h4>1. Assign profile</h4><input type="hidden" name="preview" value="{{ d.preview or '' }}"><label>Profile <select name="profile" aria-label="Profile"><option value="" {{ 'selected' if not d.profile else '' }}>None — remove MAC symlink</option>{% for name, ready in profiles %}<option value="{{ name }}" {{ 'selected' if d.profile == name else '' }} {{ 'disabled' if not ready else '' }}>{{ name }}{{ ' (unavailable)' if not ready else '' }}</option>{% endfor %}</select></label><p>Confirming assigns the selected profile and creates or updates this phone's MAC symlink. None removes only its approved MAC symlink and clears the assignment. Profile files and model links stay unchanged.</p>{% if dry or not writes %}<p>Simulation mode: this action will not change inventory or symlinks.</p>{% endif %}<label><input type="checkbox" name="confirm" value="yes" required> Confirm assignment and symlink change</label><button {{ 'disabled' if not d.preview else '' }}>{{ 'Simulate assignment' if dry or not writes else 'Assign profile' }}</button></form>
-<form method="post" action="/device/{{ d.mac }}/arm">{{ csrf() }}<h4>2. One-shot provisioning</h4><p>Wait for the next discovery from <strong>{{ d.mac }} at {{ d.ip }}</strong>. Authorization ends after one attempt or when the selected window expires. No reboot is sent.</p><input type="hidden" name="reviewed_profile" value="{{ d.profile or '' }}"><input type="hidden" name="ip" value="{{ d.ip }}"><select name="ttl" aria-label="Authorization expiry">{% for seconds, label in arm_windows %}<option value="{{ seconds }}" {{ 'selected' if seconds == 900 else '' }}>Expires in {{ label }}</option>{% endfor %}</select><label><input type="checkbox" name="confirm" value="yes" required> Authorize this device once</label><button {{ 'disabled' if not d.profile or not healthy else '' }}>{{ 'Arm dry run' if dry else 'Arm provisioning' }}</button></form></div><form method="post" action="/unifi/{{ d.mac }}/preview">{{ csrf() }}<h4>Optional: restart through UniFi PoE</h4>{% set auth = d.authorization %}
+<div class="actions"><form method="post" action="/device/{{ d.mac }}/assign">{{ csrf() }}<h4>Saved profile</h4><input type="hidden" name="preview" value="{{ d.preview or '' }}"><label>Profile <select name="profile" aria-label="Profile"><option value="" {{ 'selected' if not d.profile else '' }}>None — remove MAC symlink</option>{% for name, ready in profiles %}<option value="{{ name }}" {{ 'selected' if d.profile == name else '' }} {{ 'disabled' if not ready else '' }}>{{ name }}{{ ' (unavailable)' if not ready else '' }}</option>{% endfor %}</select></label><p>Confirming assigns the selected profile and creates or updates this phone's MAC symlink. None removes only its approved MAC symlink and clears the assignment. Profile files and model links stay unchanged.</p>{% if dry or not writes %}<p>Simulation mode: this action will not change inventory or symlinks.</p>{% endif %}<label><input type="checkbox" name="confirm" value="yes" required> Confirm assignment and symlink change</label><button {{ 'disabled' if not d.preview else '' }}>{{ 'Simulate assignment' if dry or not writes else 'Assign profile' }}</button></form>
+<form method="post" action="/device/{{ d.mac }}/arm">{{ csrf() }}
+<h4>Provision {{ d.profile or 'phone' }}</h4>
+<input type="hidden" name="reviewed_profile" value="{{ d.profile or '' }}"><input type="hidden" name="ip" value="{{ d.ip }}">
+{% set auth = d.authorization %}
 {% if auth and auth.ip == d.ip %}
 <p><strong>Armed · {{ auth.profile }} / {{ auth.mode }}</strong> at {{ auth.ip }} until {{ stamp(auth.expires) }}. Refresh to check current status.</p>
 {% elif auth %}
 <p class="notice">Authorization is for {{ auth.ip }}. Verify the current IP, cancel the old attempt and arm again.</p>
 {% else %}
-<p class="notice"><strong>Not armed.</strong> Restart alone does not authorize a provisioning reply.
-{% if d.fresh %}To provision, arm first and check for a new row in provisioning history before restarting.
-{% else %}The last SIP discovery is over 15 minutes old. Wait for a fresh discovery or restart the idle phone to refresh it, then arm before the next startup.{% endif %}</p>
+<p>Authorize one reply to {{ d.mac }} at {{ d.ip }} on its next discovery.</p>
 {% endif %}
-<p>Review the approved switch and port before confirming a restart.</p><p><a href="/unifi/{{ d.mac }}/setup">Connect UniFi / select port</a></p><button class="secondary">Review PoE restart</button></form>{% endif %}</div></details></article>
+{{ windows() }}
+{% if d.profile and d.assigned_port and not auth %}
+<button hidden class="combined" type="button" {{ 'disabled' if not healthy else '' }}>Review arm &amp; restart</button>
+{% endif %}
+<details><summary>Arm only</summary>
+<label><input type="checkbox" name="confirm" value="yes"> Authorize this device once without restarting</label>
+<button {{ 'disabled' if not d.profile or not healthy or auth else '' }}>{{ 'Arm dry run' if dry else 'Arm provisioning' }}</button></details></form></div>
+<div class="review" aria-live="polite"></div>
+<form method="post" action="/unifi/{{ d.mac }}/preview">{{ csrf() }}
+<a href="/unifi/{{ d.mac }}/setup">Connect UniFi / select port</a>
+<button class="secondary">Review PoE restart only</button></form>{% endif %}</div></details></article>
 {% else %}<section>No discovery received yet. This service does not scan or reboot phones.</section>{% endfor %}
 <h2 id="profiles">Approved profiles</h2><p>Only administrator-approved existing .cfg targets are selectable. Set PROFILES_JSON in Compose (or the legacy profiles.json file) to map their real filenames. File contents are never loaded by this interface.</p><ul>{% for name, ready in profiles %}<li>{{ name }} — {{ 'target available' if ready else 'missing or unsafe target' }}</li>{% endfor %}</ul>
-<h2 id="attempts">Provisioning history</h2>
+<div id="histories"><h2 id="attempts">Provisioning history</h2>
 <p>Only successfully armed attempts appear here. Check the audit log for rejected authorizations. Assigning a profile or restarting a phone alone does not arm it.</p>
 <p>A SIP acknowledgment confirms the phone answered. It does not prove a download or that settings were applied.</p>
 <p>File results are estimates based on GET requests from the same IP within five minutes after notification, ending sooner if another attempt starts. Check the filenames against the expected profile and directory. <a href="{{ dashboard('logs', audit='http', logs=1) }}">View file requests</a></p>
@@ -106,4 +128,4 @@
 <p>Built-in server events are saved automatically; optional Caddy logs are imported on refresh. <a href="{{ dashboard('logs') }}">Refresh audit log</a> · <a href="{{ dashboard('logs', audit='all', logs=1) }}">All events</a> · <a href="{{ dashboard('logs', audit='http', logs=1) }}">File requests only</a></p>
 {{ pager(logs_page, 'Audit') }}
 <div class="scroll"><table><thead><tr><th>Time</th><th>Actor</th><th>Event</th><th>Profile</th><th>Device</th><th>Request / client IP</th><th>Resolved file</th><th>HTTP result</th><th>Response bytes</th><th>Attempt</th></tr></thead><tbody>{% for e in events %}<tr><td>{{ stamp(e.at) }}</td><td>{{ e.actor }}</td><td>{{ e.event }}</td><td>{{ e.profile or '—' }}</td><td>{{ e.mac or '—' }}{% if e.http_ip and e.mac %}<br>IP match (unverified){% endif %}</td><td>{% if e.http_ip %}<code>{{ e.http_method }} {{ e.http_path }}</code><br>{{ e.http_ip }}{% else %}—{% endif %}</td><td>{{ e.http_target or '—' }}</td><td>{% if e.http_status %}<strong>{{ e.http_status }}</strong> · {{ http_outcome(e.http_method, e.http_status, e.actor, e.http_delivery) }}{% else %}—{% endif %}</td><td>{{ e.http_bytes if e.http_ip else '—' }}</td><td><code>{{ e.attempt or '—' }}</code></td></tr>{% else %}<tr><td colspan="10">No matching events yet. File request rows require the built-in file server or optional Caddy log import; old SIP acknowledgments cannot reconstruct past downloads.</td></tr>{% endfor %}</tbody></table></div>
-{% endblock %}
+</div>{% endblock %}

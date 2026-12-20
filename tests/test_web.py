@@ -209,7 +209,7 @@ class WebTests(Base):
                 c.execute("INSERT INTO phone_labels(mac,name,extension) VALUES(?,?,?)", (mac,name,ext))
             c.execute("UPDATE devices SET profile='staff' WHERE mac=?", (MAC,))
         html = self.get().get_data(as_text=True)
-        cards = re.findall(r'<article class="phone"><details>\s*<summary>(.*?)</summary>', html, re.S)
+        cards = re.findall(r'<article class="phone"[^>]*><details>\s*<summary>(.*?)</summary>', html, re.S)
         self.assertEqual(len(cards), 3)
         self.assertIn('Zoe · Ext. 9', cards[0])
         self.assertIn('Ann · Ext. 101', cards[1])
@@ -257,7 +257,7 @@ class WebTests(Base):
             self.assertEqual(fmt(0), '1969-12-31 19:00:00 EST')
             self.assertEqual(fmt(1593561600), '2020-06-30 20:00:00 EDT')
 
-    def test_stale_rejection_and_armed_ip_change(self):
+    def test_old_discovery_can_arm_and_ip_change_is_still_blocked(self):
         self.login()
         self.ready()
         with self.m.connect() as c:
@@ -265,10 +265,7 @@ class WebTests(Base):
         self.post(f'/device/{MAC}/arm', dict(confirm='yes', ttl='900', ip=ADDR[0],
                   reviewed_profile='staff', csrf=self.csrf()))
         page = self.get().get_data(as_text=True)
-        self.assertIn('arm_rejected_stale_discovery', page)
-        self.assertIn('Not armed.', page)
-        self.listener.handle(subscribe(), ADDR)
-        self.arm()
+        self.assertIn('One-shot authorization recorded', page)
         self.assertIn('Armed · staff / live', self.get().get_data(as_text=True))
         self.listener.handle(subscribe(), ('192.0.2.104',5059))
         page = self.get().get_data(as_text=True)

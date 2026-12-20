@@ -9,8 +9,6 @@ from .unifi import identifier, paginated
 
 def initialize(c):
     c.executescript("""
-        CREATE TABLE IF NOT EXISTS phone_labels(
-            mac TEXT PRIMARY KEY, name TEXT, extension TEXT, unifi_name TEXT);
         CREATE TABLE IF NOT EXISTS http_phones(
             mac TEXT PRIMARY KEY, ip TEXT NOT NULL, seen REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS pending_http ON http_requests(audit_id) WHERE delivery='pending';

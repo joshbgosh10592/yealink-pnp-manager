@@ -8,7 +8,7 @@ import secrets
 import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from urllib.parse import urlsplit
-from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for, jsonify
 from werkzeug.security import check_password_hash
 from werkzeug.exceptions import HTTPException
 from .core import ARM_WINDOWS, SafeError, from_env
@@ -108,7 +108,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
     def headers(response):
         response.headers.update({'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
                                  'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
-                                 'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
+                                 'Content-Security-Policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
         return response
 
     @app.errorhandler(Exception)
@@ -171,7 +171,7 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
         audit_http_only = request.args.get("audit") == "http"
         with m.lock(), m.connect() as c:
             m.expire(c)
-            c.execute("UPDATE poe_actions SET state='expired' WHERE state='preview' AND expires<=?", (time.time(),))
+            c.execute("UPDATE poe_actions SET state='expired' WHERE state IN ('preview','combined_preview') AND expires<=?", (time.time(),))
         sort = 'name' if request.args.get('sort') == 'name' else 'extension'
         # Keep long read-only history queries outside the SIP listener's lock.
         with m.connect() as c:
@@ -182,7 +182,6 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
                 "SELECT mac,ip,profile,expires,mode FROM attempts WHERE state='armed' AND expires>?", (time.time(),))}
             for d in devices:
                 d['authorization'] = armed.get(d['mac'])
-                d['fresh'] = time.time() - d['seen'] <= 900
                 d['latest_cfg'] = c.execute("""SELECT a.at,h.ip,h.status,h.target,h.delivery,h.bytes,a.actor
                     FROM http_requests h JOIN audit a ON a.id=h.audit_id
                     WHERE lower(h.path)=? AND h.method='GET' ORDER BY a.at DESC,a.id DESC LIMIT 1""",
@@ -308,6 +307,23 @@ def create_app(manager=None, credentials=None, origin=None, poe=None):
             return render_template('unifi_setup.html', mac=mac, selection=selection, error=None)
         except SafeError as e:
             return render_template('unifi_setup.html', mac=mac, selection=None, error=str(e)), 400
+
+    @app.post('/restart/review')
+    def restart_review():
+        try:
+            return jsonify(poe.plan(request.form.get('profile'), request.form.get('ttl', type=int),
+                                    request.form.get('mac')))
+        except SafeError as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post('/restart/confirm')
+    def restart_confirm():
+        if request.form.get('confirm') != 'yes':
+            return jsonify(error='Confirm the displayed phones and ports first.'), 400
+        try:
+            return jsonify(message=poe.execute(request.form.get('id', ''), combined=True))
+        except SafeError as exc:
+            return jsonify(error=str(exc)), 400
 
     @app.post('/unifi/<mac>/preview')
     def poe_preview(mac):

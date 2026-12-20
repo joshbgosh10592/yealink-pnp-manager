@@ -115,6 +115,12 @@ Open **Edit name and extension** on a phone card. Save a local name or fetch one
 
 The dashboard also checks existing audit history for successful voice-network requests for a MAC-specific .boot or .cfg file. Refresh again if prompted while importing large histories. **HTTP only** identifies an unverified filename match. A nearby model file request from the same IP can suggest an MP54 E2. Directory requests alone cannot identify a phone. Assignment, arming and PoE controls require SIP discovery. Later SIP discovery merges the card by MAC.
 
+## Arm and restart
+
+Expand a mapped phone and choose **Review arm & restart**, or use **Arm & restart by profile** above the phones. Verify the saved profile, IPs and direct PoE ports before confirming. A single confirmation starts the selected run. Keep the tab open. Active calls will drop on restarted phones. No factory reset is performed.
+
+Choose **Arm only** for a manual reboot. The window starts when you arm, even if the phone last announced itself days ago. Only the next matching MAC and IP can consume that authorization. See [UniFi controls](UNIFI.md) for safety checks and interrupted runs.
+
 ## Update
 
 With `:latest`, open the existing Portainer stack, choose **Update the stack**, and enable **Re-pull image and redeploy**. This is a manual update; running containers do not update themselves. A version tag can be used instead for a fixed release.

@@ -116,7 +116,7 @@ Under `services.phone-manager.environment`:
 
 To apply MAC symlink changes, change the end of `x-phone-config` from `:/config:ro` to `:/config:rw`. The existing directory must also allow the app's UID 10001 to write links. Keep the services' separate `read_only: true` root-filesystem setting. For PoE and provisioning through already-correct links only, `ALLOW_SYMLINK_WRITES` can remain false and the config mount can stay read-only.
 
-Keep your existing UniFi connection settings, including `UNIFI_VERIFY_TLS` as chosen. Update/redeploy the stack. These flags permit actions but do not automatically arm, provision or restart phones. Confirm the profile assignment (which applies its MAC link), arm the device, then separately confirm a PoE restart when ready. Arming requires a phone discovery within the last 15 minutes; if it is stale, first obtain fresh discovery (an explicitly confirmed PoE restart can prompt it), then arm and perform the provisioning restart.
+Keep your existing UniFi connection settings, including `UNIFI_VERIFY_TLS` as chosen. Update/redeploy the stack. These flags permit actions but do not automatically arm, provision or restart phones. Save the profile and use **Review arm & restart** for one phone or **Arm & restart by profile** for a group. The expiry window starts at authorization. Earlier SIP discovery may be older than 15 minutes.
 
 ## Permission denied when assigning a profile
 
